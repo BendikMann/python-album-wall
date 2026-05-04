@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Sign Up{% endblock %}
+
+{% block content %}
+<section class="card" style="max-width: 520px; margin: 1rem auto;">
+  <h2>Create your account</h2>
+  <p class="muted">Start curating your favorite albums by year.</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form }}
+    <button type="submit">Sign up</button>
+  </form>
+</section>
+{% endblock %}

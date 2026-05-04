@@ -1,0 +1,79 @@
+# Album Wall — Developer Notes
+
+## Build / Configuration (project-specific)
+
+- Runtime versions are defined in `pyproject.toml`:
+  - Python `>=3.14`
+  - Django `6.0.4+`
+  - `musicbrainzngs`, `pillow`
+- Settings module is `album_wall.settings` (see `manage.py`).
+- The app uses SQLite (`db.sqlite3`) by default and local media storage:
+  - `MEDIA_ROOT = BASE_DIR / "media"`
+  - `MEDIA_URL = "media/"`
+- Installed local apps are:
+  - `chronolgy` (note spelling)
+  - `accounts`
+
+Recommended setup (PowerShell):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -e .
+python manage.py migrate
+python manage.py runserver
+```
+
+## Testing
+
+### How tests are currently organized
+
+- Django test discovery works for:
+  - `accounts/tests.py`
+  - `chronolgy/tests.py`
+  - package tests under `tests/` (e.g. `tests/test_musicbrainz_integration.py`)
+- Use Django test runner via `manage.py test`.
+
+### Running tests
+
+PowerShell examples:
+
+```powershell
+# run all discovered tests
+.\.venv\Scripts\python.exe manage.py test
+
+# run a single module
+.\.venv\Scripts\python.exe manage.py test tests.test_musicbrainz_integration -v 2
+
+# run one app's tests
+.\.venv\Scripts\python.exe manage.py test chronolgy -v 2
+```
+
+### Verified simple test execution example
+
+- Verified command in this repository:
+
+```powershell
+.\.venv\Scripts\python.exe manage.py test tests.test_smoke_temp -v 2
+```
+
+- Result at verification time: 1 test run, `OK`.
+
+### Guidelines for adding new tests
+
+- Prefer Django `TestCase` / `SimpleTestCase` for app logic and view behavior.
+- Place tests in existing locations unless there is a clear reason to split:
+  - app-local (`<app>/tests.py`) for app-scoped behavior
+  - `tests/` package for cross-module integration helpers
+- For network-dependent code (`music_brainz_integration.py`), prefer mocking external calls in unit tests to keep tests deterministic and fast.
+- Use targeted test runs (`manage.py test path.to.test`) while iterating, then run broader scope before finalizing.
+
+## Additional development/debugging notes
+
+- URL routing is split across:
+  - `album_wall/urls.py` (root)
+  - `chronology/urls.py` (`albums/search/`, `albums/cover/<mbid>/`)
+  - `accounts/urls.py` (`accounts/signup/`, `accounts/profile/`)
+- In `album_wall/urls.py`, app `accounts` routes are intentionally included before `django.contrib.auth.urls` under the same `accounts/` prefix.
+- Project style is straightforward Django defaults (class-based views, minimal comments). Keep changes small and consistent with existing formatting and naming.

@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Album Wall{% endblock %}</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-soft: #f8faff;
+      --text: #1e2433;
+      --text-soft: #5c6475;
+      --primary: #4f46e5;
+      --primary-dark: #4338ca;
+      --border: #e3e7f2;
+      --success: #0f766e;
+      --danger: #b91c1c;
+      --shadow: 0 12px 30px rgba(28, 39, 79, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
+      color: var(--text);
+      background: linear-gradient(180deg, #f8f9fd 0%, var(--bg) 100%);
+      min-height: 100vh;
+    }
+
+    .top-nav {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      backdrop-filter: blur(10px);
+      background: rgba(255, 255, 255, 0.9);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .top-nav__inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0.9rem 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-weight: 700;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .brand__dot {
+      width: 0.7rem;
+      height: 0.7rem;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--primary), #8b5cf6);
+      box-shadow: 0 0 0 6px rgba(79, 70, 229, 0.12);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .nav-link,
+    .btn,
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.5rem 0.85rem;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font-size: 0.95rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      background: transparent;
+      color: var(--text);
+    }
+
+    .nav-link:hover,
+    .btn:hover,
+    button:hover {
+      background: #eef1fb;
+    }
+
+    .btn-primary,
+    button[type="submit"] {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .btn-primary:hover,
+    button[type="submit"]:hover {
+      background: var(--primary-dark);
+      border-color: var(--primary-dark);
+    }
+
+    .btn-ghost {
+      border-color: var(--border);
+      background: var(--surface);
+    }
+
+    .page {
+      max-width: 1080px;
+      margin: 1.5rem auto 2.5rem;
+      padding: 0 1rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      padding: 1.25rem;
+    }
+
+    h1,
+    h2,
+    h3,
+    h4 {
+      margin-top: 0;
+    }
+
+    form {
+      display: grid;
+      gap: 0.8rem;
+    }
+
+    input,
+    select,
+    textarea {
+      width: 100%;
+      padding: 0.65rem 0.75rem;
+      border-radius: 10px;
+      border: 1px solid #ced5e5;
+      background: #fff;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+
+    label {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text-soft);
+    }
+
+    ul.clean {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    .split-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+    }
+
+    .muted {
+      color: var(--text-soft);
+    }
+
+    .alert {
+      border-radius: 10px;
+      padding: 0.65rem 0.8rem;
+      margin: 0.5rem 0;
+      border: 1px solid transparent;
+      font-size: 0.92rem;
+    }
+
+    .alert--success {
+      background: #ecfdf5;
+      color: var(--success);
+      border-color: #bbf7d0;
+    }
+
+    .alert--error {
+      background: #fef2f2;
+      color: var(--danger);
+      border-color: #fecaca;
+    }
+
+    .album-grid {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    }
+
+    .album-card img {
+      width: 100%;
+      height: auto;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 0.6rem;
+    }
+
+    @media (max-width: 720px) {
+      .top-nav__inner {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .nav-links {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+    }
+  </style>
+</head>
+<body>
+  <nav class="top-nav">
+    <div class="top-nav__inner">
+      <a class="brand" href="{% if user.is_authenticated %}{% url 'profile' %}{% else %}{% url 'login' %}{% endif %}">
+        <span class="brand__dot"></span>
+        Album Wall
+      </a>
+      <div class="nav-links">
+        {% if user.is_authenticated %}
+          <a class="nav-link" href="{% url 'profile' %}">Profile</a>
+          <a class="nav-link" href="{% url 'album-search' %}">Search Albums</a>
+          <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn-ghost">Log out</button>
+          </form>
+        {% else %}
+          <a class="nav-link" href="{% url 'login' %}">Log in</a>
+          <a class="btn btn-primary" href="{% url 'signup' %}">Sign up</a>
+        {% endif %}
+      </div>
+    </div>
+  </nav>
+  <main class="page">
+    {% block content %}{% endblock %}
+  </main>
+
+</body>
+</html>
