@@ -18,7 +18,7 @@
 
   {% if selected_mbid %}
     <p><strong>Selected album:</strong> {{ selected_title }}</p>
-    <p class="muted"><strong>MBID:</strong> {{ selected_mbid }}</p>
+    <p class="muted"><strong>Release ID:</strong> {{ selected_mbid }}</p>
   {% endif %}
 
   {% if saved %}
@@ -45,8 +45,8 @@
           <form method="post">
             {% csrf_token %}
             <input type="hidden" name="q" value="{{ query }}">
-            <input type="hidden" name="selected_mbid" value="{{ release.mbid }}">
-            <input type="hidden" name="selected_title" value="{{ release.title }}">
+            <input type="hidden" name="release_id" value="{{ release.mbid }}">
+            <input type="hidden" name="release_group_id" value="{{ release.release_group_id }}">
             <button type="submit">Select</button>
           </form>
         </li>

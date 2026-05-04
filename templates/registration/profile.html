@@ -30,7 +30,9 @@
       {% for item in yearly_favorite_cards %}
         <article class="album-card">
           <h4>{{ item.date.year }}</h4>
-          <img src="{% url "album-cover" item.id %}" alt="Cover art for {{ item.title|default:item.id }}" width="200" height="200">
+          <a href="{% url "favorite-history" item.date.year %}">
+            <img src="{% url "album-cover" item.id %}" alt="Cover art for {{ item.title|default:item.id }}" width="200" height="200">
+          </a>
           <p class="muted">{{ item.title|default:item.id }}</p>
         </article>
       {% endfor %}

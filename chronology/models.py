@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models.constraints import UniqueConstraint
 
 
 class FavoriteAlbum(models.Model):
@@ -8,5 +9,7 @@ class FavoriteAlbum(models.Model):
         on_delete=models.CASCADE
     )
     release = models.UUIDField()
-    release_title = models.CharField(max_length=255, blank=True)
+    release_group = models.UUIDField()
     submission_date = models.DateTimeField(auto_now_add=True)
+
+    UniqueConstraint("author", "release_group", name="unique_author_release_group")

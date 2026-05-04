@@ -18,22 +18,24 @@ class AlbumSearchView(LoginRequiredMixin, TemplateView):
     template_name = "chronology/album_search.html"
 
     def post(self, request, *args, **kwargs):
-        selected_mbid = request.POST.get("selected_mbid", "").strip()
-        selected_title = request.POST.get("selected_title", "").strip()
-        query = request.POST.get("q", "").strip()
+        context = self.get_context_data(**kwargs)
+
+        query = self.request.POST.get("q", "").strip()
+        release_id = self.request.POST.get("release_id", "").strip()
+        release_group_id = self.request.POST.get("release_group_id", "").strip()
 
         redirect_params = {
             "q": query,
-            "selected_mbid": selected_mbid,
-            "selected_title": selected_title,
+            "selected_mbid": release_id,
+            "selected_release_group_id": release_group_id,
         }
 
         try:
-            release_id = UUID(selected_mbid)
+            release_id = UUID(release_id)
             favorite_album = FavoriteAlbum.objects.create(
                 author=request.user,
                 release=release_id,
-                release_title=selected_title,
+                release_group=release_group_id,
             )
 
             redirect_params["saved"] = "1"
@@ -47,14 +49,13 @@ class AlbumSearchView(LoginRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         query = self.request.GET.get("q", "").strip()
-        selected_mbid = self.request.GET.get("selected_mbid", "").strip()
-        selected_title = self.request.GET.get("selected_title", "").strip()
-
+        selected_release_id = self.request.GET.get("selected_mbid", "").strip()
+        selected_release_group_id = self.request.GET.get("release_group_id", ""),
         context.update(
             {
                 "query": query,
-                "selected_mbid": selected_mbid,
-                "selected_title": selected_title,
+                "selected_mbid": selected_release_id,
+                "selected_release_group_id": selected_release_group_id,
                 "saved": self.request.GET.get("saved", "") == "1",
                 "save_error": self.request.GET.get("save_error", "") == "1",
                 "results": [],
