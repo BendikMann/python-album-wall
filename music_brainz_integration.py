@@ -2,14 +2,12 @@ import datetime
 import uuid
 from dataclasses import dataclass
 from functools import lru_cache
-from io import BytesIO
 from typing import Union
 from uuid import UUID
 
-from django.core.files.base import ContentFile
 import musicbrainzngs
 
-musicbrainzngs.set_useragent("Album-Wall", "0.1", 'https://stanzas.org')
+musicbrainzngs.set_useragent("Album-Wall", "0.1", 'Bendik.Mann@outlook.com')
 
 
 def search_album_titles(query: str, limit=10):
@@ -76,6 +74,7 @@ def get_release_information(mbid: UUID) -> Union[Release, None]:
 
 def get_cover_art(album_id, coverid='front', size=500) -> bytes:
     size = str(size)
+    # MusicBrainz/CAA wants the dashes
     album_id = str(uuid.UUID(album_id))
     return musicbrainzngs.get_image(album_id, coverid, size)
 

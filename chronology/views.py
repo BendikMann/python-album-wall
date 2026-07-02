@@ -1,6 +1,7 @@
 import io
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.models import User
 from django.http import HttpResponseRedirect, HttpResponse
 from django.urls import reverse
 from django.utils.http import urlencode
@@ -83,4 +84,56 @@ def get_cover_art(context, mbid):
 
     return HttpResponse(response, content_type='image/jpeg')
 
-    pass
+
+class UserView(LoginRequiredMixin, TemplateView):
+    template_name = "chronology/favorites.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+
+        user = self.kwargs["username"]
+        try:
+            user = User.objects.get(username=user)
+        except User.DoesNotExist:
+            pass
+        favorites = FavoriteAlbum.objects.filter(author=user).order_by("-submission_date")
+
+        latest_favorites_by_year = {}
+        for favorite in favorites:
+            release = music_brainz_integration.get_release_information(favorite.release)
+
+            if release.date.year not in latest_favorites_by_year:
+                latest_favorites_by_year[release.date.year] = release
+
+        l = list(latest_favorites_by_year.values())
+        l.sort(key=lambda x: x.date)
+
+        context["yearly_favorite_cards"] = l
+
+        return context
+
+class UserYearView(LoginRequiredMixin, TemplateView):
+    template_name = "chronology/favorite_history.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        year = self.kwargs["year"]
+        user = self.kwargs["username"]
+        try:
+            user = User.objects.get(username=user)
+        except User.DoesNotExist:
+            pass
+        favorites = FavoriteAlbum.objects.filter(
+            author=user,
+        ).order_by("-submission_date")
+
+        releases = [music_brainz_integration.get_release_information(favorite.release) for favorite in favorites]
+
+        for idx in range(len(releases)):
+            releases[idx].__setattr__('submission_date', favorites[idx].submission_date)
+
+        releases = [r for r in releases if r.date.year == year]
+
+        context["year"] = year
+        context["releases"] = releases
+        return context

@@ -55,3 +55,4 @@ class FavoriteHistoryView(LoginRequiredMixin, TemplateView):
         context["year"] = year
         context["releases"] = releases
         return context
+

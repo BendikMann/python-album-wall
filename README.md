@@ -1,5 +1,7 @@
 # Overview
 
+![User Overview](documentation/example_user_page.png)
+
 Album-Wall is a web application that represents a users favorite album per year. The quirk is that you can never remove 
 a favorite album. Instead, At all times a users favorite album per year is displayed as a history, representing the changes
 in taste as time passes.
