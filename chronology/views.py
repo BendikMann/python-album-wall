@@ -15,6 +15,10 @@ from chronology.models import FavoriteAlbum
 from music_brainz_integration import search_album_titles
 
 
+class HomeView(TemplateView):
+    template_name = "chronology/home.html"
+
+
 class AlbumSearchView(LoginRequiredMixin, TemplateView):
     template_name = "chronology/album_search.html"
 
@@ -80,9 +84,9 @@ def get_cover_art(context, mbid):
     coverid = context.GET.get("coverid", 'front')
     size = context.GET.get("size", 500)
 
-    response = music_brainz_integration.get_cover_art(album_id, coverid, size)
+    response, content_type = music_brainz_integration.get_cover_art(album_id, coverid, size)
 
-    return HttpResponse(response, content_type='image/jpeg')
+    return HttpResponse(response, content_type=content_type)
 
 
 class UserView(LoginRequiredMixin, TemplateView):
@@ -101,6 +105,8 @@ class UserView(LoginRequiredMixin, TemplateView):
         latest_favorites_by_year = {}
         for favorite in favorites:
             release = music_brainz_integration.get_release_information(favorite.release)
+            if not release or not release.date:
+                continue
 
             if release.date.year not in latest_favorites_by_year:
                 latest_favorites_by_year[release.date.year] = release
@@ -127,12 +133,14 @@ class UserYearView(LoginRequiredMixin, TemplateView):
             author=user,
         ).order_by("-submission_date")
 
-        releases = [music_brainz_integration.get_release_information(favorite.release) for favorite in favorites]
-
-        for idx in range(len(releases)):
-            releases[idx].__setattr__('submission_date', favorites[idx].submission_date)
-
-        releases = [r for r in releases if r.date.year == year]
+        releases = []
+        for favorite in favorites:
+            release = music_brainz_integration.get_release_information(favorite.release)
+            if not release or not release.date:
+                continue
+            release.__setattr__("submission_date", favorite.submission_date)
+            if release.date.year == year:
+                releases.append(release)
 
         context["year"] = year
         context["releases"] = releases

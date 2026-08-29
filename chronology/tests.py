@@ -11,6 +11,30 @@ from django.urls import reverse
 
 from chronology.models import FavoriteAlbum
 
+class HomeViewTests(TestCase):
+    def test_homepage_renders_description_and_entry_links(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Album Wall")
+        self.assertContains(response, "year-by-year record of each user's favorite albums")
+        self.assertContains(response, reverse("login"))
+        self.assertContains(response, reverse("signup"))
+
+
+class CoverArtViewTests(TestCase):
+    @patch("music_brainz_integration.musicbrainzngs.get_image")
+    def test_cover_art_endpoint_returns_placeholder_when_cover_is_missing(self, get_image):
+        get_image.side_effect = RuntimeError("missing cover")
+        release_id = uuid4()
+
+        response = self.client.get(reverse("album-cover", kwargs={"mbid": release_id}))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Content-Type"], "image/svg+xml")
+        self.assertContains(response, "Cover not found")
+
+
 class AlbumSearchViewTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="tester", password="secret123")

@@ -228,7 +228,7 @@
 <body>
   <nav class="top-nav">
     <div class="top-nav__inner">
-      <a class="brand" href="{% if user.is_authenticated %}{% url 'profile' %}{% else %}{% url 'login' %}{% endif %}">
+      <a class="brand" href="{% url 'home' %}">
         <span class="brand__dot"></span>
         Album Wall
       </a>

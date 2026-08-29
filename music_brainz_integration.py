@@ -2,7 +2,7 @@ import datetime
 import uuid
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Union
+from typing import Optional, Union
 from uuid import UUID
 
 import musicbrainzngs
@@ -50,9 +50,45 @@ class Release:
     id: str
     title: str
     artist: str
-    date: datetime.datetime
+    date: Optional[datetime.datetime]
 
-    pass
+
+def _parse_release_date(raw_date) -> Optional[datetime.datetime]:
+    if raw_date is None:
+        return None
+
+    if isinstance(raw_date, datetime.datetime):
+        return raw_date
+
+    if isinstance(raw_date, datetime.date):
+        return datetime.datetime.combine(raw_date, datetime.time.min)
+
+    raw_date = str(raw_date).strip()
+    if not raw_date:
+        return None
+
+    parts = raw_date.split("-")
+
+    try:
+        year = int(parts[0])
+        month = int(parts[1]) if len(parts) > 1 and parts[1] else 1
+        day = int(parts[2]) if len(parts) > 2 and parts[2] else 1
+        return datetime.datetime(year, month, day)
+    except (TypeError, ValueError):
+        return None
+
+
+def _build_placeholder_cover_art(size: int) -> bytes:
+    return (
+        f"""<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}">
+  <rect width="100%" height="100%" rx="{max(12, size // 24)}" fill="#eef2f7"/>
+  <rect x="{size * 0.14}" y="{size * 0.14}" width="{size * 0.72}" height="{size * 0.72}" rx="{max(10, size // 30)}" fill="#dbe3ef" stroke="#b8c2d3" stroke-width="{max(2, size // 120)}"/>
+  <circle cx="{size * 0.5}" cy="{size * 0.42}" r="{size * 0.09}" fill="#9aa7bc"/>
+  <path d="M {size * 0.28} {size * 0.72} C {size * 0.38} {size * 0.57}, {size * 0.62} {size * 0.57}, {size * 0.72} {size * 0.72}" fill="none" stroke="#9aa7bc" stroke-width="{max(3, size // 90)}" stroke-linecap="round"/>
+  <text x="50%" y="{size * 0.84}" text-anchor="middle" font-family="Arial, sans-serif" font-size="{max(14, size // 14)}" fill="#5f6b7d">Cover not found</text>
+</svg>"""
+    ).encode("utf-8")
+
 
 @lru_cache(maxsize=128)
 def get_release_information(mbid: UUID) -> Union[Release, None]:
@@ -62,20 +98,30 @@ def get_release_information(mbid: UUID) -> Union[Release, None]:
         return None
 
     raw_date = release.get("date")
+    date = _parse_release_date(raw_date)
+
+    return Release(
+        release.get("id"),
+        release.get("title", "Unknown title"),
+        release.get("artist-credit-phrase", "N/A"),
+        date,
+    )
+
+
+
+def get_cover_art(album_id, coverid='front', size=500) -> tuple[bytes, str]:
+    try:
+        size_int = int(size)
+    except (TypeError, ValueError):
+        size_int = 500
+
+    size_str = str(size_int)
 
     try:
-        date = datetime.datetime.fromisoformat(raw_date)
-    except:
-        date = datetime.datetime.strptime(raw_date, "%Y")
-
-    return Release( release.get("id"), release.get("title", "Unknown title"), release.get("artist-credit-phrase", "N/A"), date)
-
-
-
-def get_cover_art(album_id, coverid='front', size=500) -> bytes:
-    size = str(size)
-    # MusicBrainz/CAA wants the dashes
-    album_id = str(uuid.UUID(album_id))
-    return musicbrainzngs.get_image(album_id, coverid, size)
+        # MusicBrainz/CAA wants the dashes
+        album_id = str(uuid.UUID(album_id))
+        return musicbrainzngs.get_image(album_id, coverid, size_str), "image/jpeg"
+    except Exception:
+        return _build_placeholder_cover_art(size_int), "image/svg+xml"
 
 
