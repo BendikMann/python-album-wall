@@ -1,8 +1,12 @@
+import re
 from datetime import datetime
 from uuid import uuid4
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.core import mail
+from django.core.cache import cache
+from django.test import Client, TestCase
+from django.test.utils import override_settings
 from django.urls import reverse
 from django.utils import timezone
 from types import SimpleNamespace
@@ -120,6 +124,55 @@ class UsernameTests(TestCase):
         response = self.client.get(reverse("choose-username"))
 
         self.assertIn(reverse("login"), response.url)
+
+
+@override_settings(PASSWORD_RESETS_PER_ADDRESS=2, PASSWORD_RESETS_IN_TOTAL=3)
+class PasswordResetTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(username="tester", email="tester@example.com", password="secret123")
+
+    def _request_reset(self, email="tester@example.com"):
+        return self.client.post(reverse("password_reset"), {"email": email}, follow=True)
+
+    def test_reset_link_changes_the_password_once(self):
+        self.assertContains(self.client.get(reverse("login")), reverse("password_reset"))
+        self.assertContains(self._request_reset("Tester@example.com"), "Check your email")
+
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ["tester@example.com"])
+        self.assertEqual(message.subject, "Choose a new Album Wall password")
+        link = re.search(r"http://testserver(/\S+)", message.body).group(1)
+
+        form_page = self.client.get(link, follow=True)
+        self.assertContains(form_page, "Choose a new password")
+        response = self.client.post(
+            form_page.request["PATH_INFO"],
+            {"new_password1": "zebra-lamp-91", "new_password2": "zebra-lamp-91"},
+            follow=True,
+        )
+
+        self.assertContains(response, "Password changed")
+        self.assertTrue(self.client.login(username="tester@example.com", password="zebra-lamp-91"))
+        self.assertContains(Client().get(link, follow=True), "This link no longer works")
+
+    def test_unknown_email_gets_the_same_answer(self):
+        self.assertContains(self._request_reset("nobody@example.com"), "Check your email")
+        self.assertEqual(mail.outbox, [])
+
+    def test_failure_to_send_is_not_shown(self):
+        with patch("django.core.mail.EmailMultiAlternatives.send", side_effect=OSError("down")):
+            with self.assertLogs("django.contrib.auth", "ERROR"):
+                self.assertContains(self._request_reset(), "Check your email")
+
+    def test_emails_are_limited_per_address_and_in_total(self):
+        User.objects.create_user(username="other", email="other@example.com", password="secret123")
+
+        with self.assertLogs("accounts.forms", "WARNING"):
+            for email in ("tester@example.com",) * 3 + ("other@example.com",) * 2:
+                self.assertContains(self._request_reset(email), "Check your email")
+
+        self.assertEqual([m.to[0] for m in mail.outbox], ["tester@example.com"] * 2 + ["other@example.com"])
 
 
 class ProfileViewTests(TestCase):

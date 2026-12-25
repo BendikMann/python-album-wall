@@ -29,6 +29,9 @@ Production settings come from environment variables:
 - `DJANGO_SECRET_KEY` is required when debug is off. Use a new, long random value.
 - `DJANGO_ALLOWED_HOSTS` is comma separated, e.g. `example.com,www.example.com`.
 - `DJANGO_CSRF_TRUSTED_ORIGINS` is comma separated and includes the scheme, e.g. `https://example.com`.
+- `DJANGO_BEHIND_HTTPS_PROXY=1` is needed behind a proxy that handles HTTPS, such as Cloudflare Tunnel. Only set it when the server can't be reached without the proxy.
+- `EMAIL_PASSWORD` is a Cloudflare API token with only the permission "Email Sending: Edit". Turn on Email Sending for the domain first. Without it no emails are sent, and in development they are printed to the console.
+- `EMAIL_FROM` is the sender, on that same domain, e.g. `Album Wall <noreply@example.com>`.
 - Run `python manage.py collectstatic` to fill `staticfiles/`.
 
 ## Testing

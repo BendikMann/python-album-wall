@@ -45,6 +45,33 @@ CSRF_TRUSTED_ORIGINS = _env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 
+# Only turn this on behind a proxy that handles HTTPS and always sets this header, such as
+# Cloudflare Tunnel. Without it, links in emails start with http://.
+if os.environ.get('DJANGO_BEHIND_HTTPS_PROXY') == '1':
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Emails go through Cloudflare. The password is an API token with only the permission
+# "Email Sending: Edit". Without it, emails are printed to the console in development
+# and not sent at all in production.
+EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.mx.cloudflare.net')
+EMAIL_PORT = 465
+EMAIL_USE_SSL = True
+EMAIL_HOST_USER = 'api_token'
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_PASSWORD', '')
+EMAIL_TIMEOUT = 15
+DEFAULT_FROM_EMAIL = os.environ.get('EMAIL_FROM', 'Album Wall <noreply@localhost>')
+
+if EMAIL_HOST_PASSWORD:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+elif DEBUG:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.dummy.EmailBackend'
+
+# Password reset emails sent per hour, to one address and in total.
+PASSWORD_RESETS_PER_ADDRESS = 3
+PASSWORD_RESETS_IN_TOTAL = 200
+
 
 # Application definition
 

@@ -1,7 +1,13 @@
+import logging
+
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+from django.conf import settings
+from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, UserCreationForm
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.core.validators import RegexValidator
+
+logger = logging.getLogger(__name__)
 
 
 class UsernameField(forms.CharField):
@@ -43,6 +49,28 @@ class EmailUserCreationForm(UserCreationForm):
         if User.objects.filter(email__iexact=email).exists():
             raise forms.ValidationError("An account with this email already exists.")
         return email
+
+
+def _under_hourly_limit(key, limit):
+    cache.add(key, 0, timeout=60 * 60)
+    try:
+        return cache.incr(key) <= limit
+    except ValueError:  # The hour ended between the two calls.
+        return True
+
+
+class LimitedPasswordResetForm(PasswordResetForm):
+    """Stop people from flooding a mailbox, or using up the email allowance."""
+
+    def send_mail(self, subject_template_name, email_template_name, context, *args, **kwargs):
+        user_id = context["user"].pk
+        allowed = _under_hourly_limit(
+            f"password-reset-{user_id}", settings.PASSWORD_RESETS_PER_ADDRESS
+        ) and _under_hourly_limit("password-reset-total", settings.PASSWORD_RESETS_IN_TOTAL)
+        if not allowed:
+            logger.warning("Password reset email for user %s not sent: hourly limit reached", user_id)
+            return
+        super().send_mail(subject_template_name, email_template_name, context, *args, **kwargs)
 
 
 class ChooseUsernameForm(forms.ModelForm):
