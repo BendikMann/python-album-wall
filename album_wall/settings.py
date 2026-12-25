@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -86,6 +87,9 @@ DATABASES = {
         'NAME': BASE_DIR / 'db.sqlite3',
     }
 }
+
+# A local copy of the MusicBrainz database, see README.md. Without it, the MusicBrainz website is used.
+MUSICBRAINZ_DATABASE = os.environ.get("MUSICBRAINZ_DATABASE", "")
 
 # Should be changed to Redis or smthn similar in Prod
 CACHES = {

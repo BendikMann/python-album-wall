@@ -1,33 +1,107 @@
 import datetime
+import logging
+import re
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Optional, Union
 from uuid import UUID
 
 import musicbrainzngs
+import psycopg
+
+import musicbrainz_mirror
+
+logger = logging.getLogger(__name__)
+
+
+class _OpenerWithTimeout:
+    def __init__(self, opener):
+        self.opener = opener
+
+    def open(self, *args):
+        return self.opener.open(*args, timeout=10)
+
+
+def _read_with_limits(opener, request, body=None, _read=musicbrainzngs.musicbrainz._safe_read):
+    return _read(_OpenerWithTimeout(opener), request, body, max_retries=3)
+
+
+# By default it waits forever for an answer, and keeps trying for a minute. It has no setting for either.
+musicbrainzngs.musicbrainz._safe_read = _read_with_limits
 
 musicbrainzngs.set_useragent("Album-Wall", "0.1", 'Bendik.Mann@outlook.com')
 
 
+def _split_query(query: str) -> list[tuple[str, str]]:
+    """The ways to read a query, as (title, artist). "Stand by Me" can be a title, or a title and an artist."""
+    searches = [(query, "")]
+    if match := re.fullmatch(r"(.+)\s+by\s+(.+)", query, re.IGNORECASE):
+        searches.append((match[1], match[2]))
+    return searches
+
+
 def search_album_titles(query: str, limit=10):
+    query = query.strip()
     if not query:
         return []
 
-    parts = query.split('by')
-    song = parts[0]
-    artist = parts[1] if len(parts) > 1 else ""
+    searches = _split_query(query)
+    results = _search_mirror(searches, limit)
+    if results is None:
+        results = [_search_website(title, artist, limit) for title, artist in searches]
+
+    if len(results) == 1:
+        return results[0]
+
+    # An album with exactly this title comes first, then the title and artist, then everything else.
+    whole, split = results
+    exact = [album for album in whole if album["title"].replace("’", "'").lower() == query.replace("’", "'").lower()]
+    merged = {album["mbid"]: album for album in exact + split + whole}
+    return list(merged.values())[:limit]
+
+
+def _search_mirror(searches, limit) -> Optional[list[list[dict]]]:
+    """Returns None when the website should be asked instead."""
+    if not musicbrainz_mirror.is_configured():
+        return None
+
+    try:
+        results = musicbrainz_mirror.search_albums(searches, limit)
+    except psycopg.Error as error:
+        logger.warning("Searching the MusicBrainz website, because the local database failed: %s", error)
+        return None
+
+    return [
+        [
+            {
+                "title": row["title"],
+                "mbid": row["mbid"],
+                "release_group_id": row["release_group_id"],
+                "artist": row["artist"],
+                "date": _format_date(row),
+            }
+            for row in rows
+        ]
+        for rows in results
+    ]
+
+
+def _format_date(row) -> str:
+    date = f"{row['date_year']:04}"
+    if row["date_month"]:
+        date += f"-{row['date_month']:02}"
+        if row["date_day"]:
+            date += f"-{row['date_day']:02}"
+    return date
+
+
+def _search_website(title: str, artist: str, limit: int) -> list[dict]:
+    fields = {"release": title}
     if artist:
-        response = musicbrainzngs.search_releases(
-            release=song,
-            artist=artist,
-            limit=limit,
-        )
-    else:
-        response = musicbrainzngs.search_releases(
-            release=song,
-            limit=limit,
-        )
+        fields["artist"] = artist
+    response = musicbrainzngs.search_releases(limit=limit, **fields)
     releases = response.get("release-list", [])
 
     return [
@@ -45,6 +119,8 @@ def search_album_titles(query: str, limit=10):
         for release in releases
         if release.get("id") and release.get("date")
     ]
+
+
 @dataclass
 class Release:
     id: str
@@ -90,15 +166,72 @@ def _build_placeholder_cover_art(size: int) -> bytes:
     ).encode("utf-8")
 
 
-@lru_cache(maxsize=128)
+def get_releases(mbids: Iterable[UUID]) -> dict[UUID, Release]:
+    """
+    Looks up several releases at once. The ones that don't exist, or can't be looked up now, are left out.
+
+    The date is when the album first came out, also when the release is a later edition of it.
+    """
+    mbids = list(dict.fromkeys(mbids))
+    releases = _get_from_mirror(mbids)
+
+    # Also asks for what the local database doesn't have yet, because it is up to an hour behind.
+    for mbid in mbids:
+        if mbid in releases:
+            continue
+        try:
+            release = _get_from_website(mbid)
+        except musicbrainzngs.WebServiceError as error:
+            # It has already been tried several times, so doing that for the others would take minutes.
+            logger.warning("Could not look up release %s, so skipping the rest: %s", mbid, error)
+            break
+        if release:
+            releases[mbid] = release
+
+    return releases
+
+
 def get_release_information(mbid: UUID) -> Union[Release, None]:
-    response = musicbrainzngs.get_release_by_id(mbid, ["artists", "media"])
+    """Looks up one release. Use get_releases for more than one."""
+    return _get_from_mirror([mbid]).get(mbid) or _get_from_website(mbid)
+
+
+def _get_from_mirror(mbids: list[UUID]) -> dict[UUID, Release]:
+    if not mbids or not musicbrainz_mirror.is_configured():
+        return {}
+
+    try:
+        rows = musicbrainz_mirror.get_releases(mbids)
+    except psycopg.Error as error:
+        logger.warning("Asking the MusicBrainz website, because the local database failed: %s", error)
+        return {}
+
+    return {
+        row["requested"]: Release(
+            row["id"],
+            row["title"],
+            row["artist"],
+            _parse_release_date(_format_date(row)) if row["date_year"] else None,
+        )
+        for row in rows
+    }
+
+
+@lru_cache(maxsize=128)
+def _get_from_website(mbid: UUID) -> Union[Release, None]:
+    try:
+        response = musicbrainzngs.get_release_by_id(mbid, ["artists", "media", "release-groups"])
+    except musicbrainzngs.ResponseError as error:
+        if getattr(error.cause, "code", None) == 404:
+            return None
+        raise
+
     release = response.get("release", {})
     if not release:
         return None
 
-    raw_date = release.get("date")
-    date = _parse_release_date(raw_date)
+    first_date = release.get("release-group", {}).get("first-release-date")
+    date = _parse_release_date(first_date) or _parse_release_date(release.get("date"))
 
     return Release(
         release.get("id"),
@@ -106,7 +239,6 @@ def get_release_information(mbid: UUID) -> Union[Release, None]:
         release.get("artist-credit-phrase", "N/A"),
         date,
     )
-
 
 
 def get_cover_art(album_id, coverid='front', size=500) -> tuple[bytes, str]:

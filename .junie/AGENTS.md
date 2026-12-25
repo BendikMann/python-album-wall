@@ -66,7 +66,7 @@ PowerShell examples:
 - Place tests in existing locations unless there is a clear reason to split:
   - app-local (`<app>/tests.py`) for app-scoped behavior
   - `tests/` package for cross-module integration helpers
-- For network-dependent code (`music_brainz_integration.py`), prefer mocking external calls in unit tests to keep tests deterministic and fast.
+- For network-dependent code (`music_brainz_integration.py`, `musicbrainz_mirror.py`), prefer mocking external calls in unit tests to keep tests deterministic and fast.
 - Use targeted test runs (`manage.py test path.to.test`) while iterating, then run broader scope before finalizing.
 
 ## Additional development/debugging notes

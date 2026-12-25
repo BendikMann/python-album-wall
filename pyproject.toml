@@ -6,4 +6,5 @@ dependencies = [
     "django>=6.0.4",
     "musicbrainzngs>=0.7.1",
     "pillow>=11.2.1",
+    "psycopg[binary]>=3.3",
 ]
