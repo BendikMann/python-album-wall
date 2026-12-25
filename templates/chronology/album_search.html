@@ -17,7 +17,7 @@
   {% endif %}
 
   {% if selected_mbid %}
-    <p><strong>Selected album:</strong> {{ selected_title }}</p>
+    <p><strong>Selected album:</strong> {{ selected_title|default:"Unknown title" }}</p>
     <p class="muted"><strong>Release ID:</strong> {{ selected_mbid }}</p>
   {% endif %}
 
@@ -26,7 +26,7 @@
   {% endif %}
 
   {% if save_error %}
-    <p class="alert alert--error">Could not save album. Invalid release identifier.</p>
+    <p class="alert alert--error">Could not save album. Invalid album identifier.</p>
   {% endif %}
 
   {% if query and not results and not error_message %}
@@ -45,6 +45,7 @@
           <form method="post">
             {% csrf_token %}
             <input type="hidden" name="q" value="{{ query }}">
+            <input type="hidden" name="selected_title" value="{{ release.title }}">
             <input type="hidden" name="release_id" value="{{ release.mbid }}">
             <input type="hidden" name="release_group_id" value="{{ release.release_group_id }}">
             <button type="submit">Select</button>

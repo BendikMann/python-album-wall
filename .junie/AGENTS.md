@@ -11,19 +11,25 @@
   - `MEDIA_ROOT = BASE_DIR / "media"`
   - `MEDIA_URL = "media/"`
 - Installed local apps are:
-  - `chronolgy` (note spelling)
+  - `chronology`
   - `accounts`
 
 Recommended setup (PowerShell):
 
 ```powershell
-python -m venv .venv
+uv sync
 .\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -e .
 python manage.py migrate
 python manage.py runserver
 ```
+
+Production settings come from environment variables:
+
+- `DJANGO_DEBUG=0` turns debug off and makes the session and CSRF cookies HTTPS-only.
+- `DJANGO_SECRET_KEY` is required when debug is off. Use a new, long random value.
+- `DJANGO_ALLOWED_HOSTS` is comma separated, e.g. `example.com,www.example.com`.
+- `DJANGO_CSRF_TRUSTED_ORIGINS` is comma separated and includes the scheme, e.g. `https://example.com`.
+- Run `python manage.py collectstatic` to fill `staticfiles/`.
 
 ## Testing
 
@@ -31,7 +37,7 @@ python manage.py runserver
 
 - Django test discovery works for:
   - `accounts/tests.py`
-  - `chronolgy/tests.py`
+  - `chronology/tests.py`
   - package tests under `tests/` (e.g. `tests/test_musicbrainz_integration.py`)
 - Use Django test runner via `manage.py test`.
 
@@ -47,7 +53,7 @@ PowerShell examples:
 .\.venv\Scripts\python.exe manage.py test tests.test_musicbrainz_integration -v 2
 
 # run one app's tests
-.\.venv\Scripts\python.exe manage.py test chronolgy -v 2
+.\.venv\Scripts\python.exe manage.py test chronology -v 2
 ```
 
 ### Verified simple test execution example

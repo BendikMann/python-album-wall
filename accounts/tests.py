@@ -1,12 +1,8 @@
 from datetime import datetime
-import shutil
-import tempfile
 from uuid import uuid4
 
 from django.contrib.auth.models import User
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
-from django.test.utils import override_settings
 from django.urls import reverse
 from django.utils import timezone
 from types import SimpleNamespace
@@ -14,10 +10,7 @@ from unittest.mock import patch
 
 from chronology.models import FavoriteAlbum
 
-TEST_MEDIA_ROOT = tempfile.mkdtemp()
 
-
-@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
 class AuthViewTests(TestCase):
     def test_signup_and_login_use_email_as_identifier(self):
         email = "tester@example.com"
@@ -30,6 +23,7 @@ class AuthViewTests(TestCase):
         response = self.client.post(
             reverse("signup"),
             {
+                "username": "tester",
                 "email": email,
                 "password1": password,
                 "password2": password,
@@ -38,7 +32,7 @@ class AuthViewTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(User.objects.filter(username=email, email=email).exists())
+        self.assertTrue(User.objects.filter(username="tester", email=email).exists())
         self.assertContains(response, "Log in")
 
         self.client.logout()
@@ -56,20 +50,85 @@ class AuthViewTests(TestCase):
         self.assertTrue(login_response.context["user"].is_authenticated)
         self.assertEqual(login_response.context["user"].email, email)
 
+    def test_logout_returns_to_homepage(self):
+        self.client.force_login(User.objects.create_user(username="tester"))
 
-@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
+        response = self.client.post(reverse("logout"))
+
+        self.assertRedirects(response, reverse("home"))
+
+
+class UsernameTests(TestCase):
+    def _sign_up(self, username, email="new@example.com"):
+        return self.client.post(
+            reverse("signup"),
+            {"username": username, "email": email, "password1": "zebra-lamp-91", "password2": "zebra-lamp-91"},
+        )
+
+    def test_signup_rejects_unusable_usernames(self):
+        User.objects.create_user(username="taken")
+
+        for username in ("me@example.com", "a/b", "two words", "TAKEN", "", "x" * 31):
+            with self.subTest(username=username):
+                response = self._sign_up(username)
+                self.assertIn("username", response.context["form"].errors)
+                self.assertFalse(User.objects.filter(email="new@example.com").exists())
+
+    def test_older_account_picks_a_username_and_keeps_its_login(self):
+        for email in ("old@example.com", ""):
+            with self.subTest(email=email):
+                user = User.objects.create_user(username="old@example.com", email=email, password="secret123")
+                self.client.login(username="old@example.com", password="secret123")
+
+                response = self.client.get(reverse("album-search"))
+                self.assertRedirects(response, f"{reverse('choose-username')}?next={reverse('album-search')}")
+
+                response = self.client.post(response.url, {"username": "old-timer"})
+                self.assertRedirects(response, reverse("album-search"))
+                user.refresh_from_db()
+                self.assertEqual((user.username, user.email), ("old-timer", "old@example.com"))
+
+                self.client.logout()
+                self.assertTrue(self.client.login(username="old@example.com", password="secret123"))
+                user.delete()
+
+    def test_older_account_cannot_pick_a_taken_username(self):
+        User.objects.create_user(username="taken")
+        user = User.objects.create_user(username="old@example.com")
+        self.client.force_login(user)
+
+        response = self.client.post(reverse("choose-username"), {"username": "Taken"})
+
+        self.assertContains(response, "A user with that username already exists.")
+        user.refresh_from_db()
+        self.assertEqual(user.username, "old@example.com")
+
+    def test_older_account_can_still_log_out(self):
+        self.client.force_login(User.objects.create_user(username="old@example.com"))
+
+        self.assertRedirects(self.client.post(reverse("logout")), reverse("home"))
+
+    def test_username_cannot_be_picked_twice(self):
+        self.client.force_login(User.objects.create_user(username="tester"))
+
+        response = self.client.post(reverse("choose-username"), {"username": "other"})
+
+        self.assertRedirects(response, reverse("profile"))
+        self.assertTrue(User.objects.filter(username="tester").exists())
+
+    def test_username_page_requires_login(self):
+        response = self.client.get(reverse("choose-username"))
+
+        self.assertIn(reverse("login"), response.url)
+
+
 class ProfileViewTests(TestCase):
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(TEST_MEDIA_ROOT, ignore_errors=True)
-        super().tearDownClass()
-
     def setUp(self):
         self.user = User.objects.create_user(username="tester", password="secret123")
         self.client.login(username="tester", password="secret123")
         self.release_titles = {}
 
-        self.release_info_patcher = patch("accounts.views.get_release_information", side_effect=self._fake_release_information)
+        self.release_info_patcher = patch("chronology.favorites.get_release_information", side_effect=self._fake_release_information)
         self.release_info_patcher.start()
         self.addCleanup(self.release_info_patcher.stop)
 

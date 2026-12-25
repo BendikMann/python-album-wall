@@ -1,10 +1,13 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.models import User
+from django.contrib.auth.views import RedirectURLMixin
+from django.shortcuts import redirect
 from django.urls import reverse_lazy
-from django.views.generic import CreateView, TemplateView
+from django.views.generic import CreateView, TemplateView, UpdateView
 
-from accounts.forms import EmailUserCreationForm
-from chronology.models import FavoriteAlbum
-from music_brainz_integration import get_release_information
+from accounts.forms import ChooseUsernameForm, EmailUserCreationForm
+from accounts.usernames import needs_username
+from chronology.favorites import get_history_context, get_wall_context
 
 
 class SignUpView(CreateView):
@@ -13,27 +16,27 @@ class SignUpView(CreateView):
     template_name = "registration/signup.html"
 
 
+class ChooseUsernameView(LoginRequiredMixin, RedirectURLMixin, UpdateView):
+    form_class = ChooseUsernameForm
+    next_page = "profile"
+    template_name = "registration/choose_username.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not needs_username(request.user):
+            return redirect("profile")
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_object(self, queryset=None):
+        # Not request.user: a rejected username would then show up in the page header.
+        return User.objects.get(pk=self.request.user.pk)
+
+
 class ProfileView(LoginRequiredMixin, TemplateView):
     template_name = "registration/profile.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        favorites = FavoriteAlbum.objects.filter(author=self.request.user).order_by("-submission_date")
-
-        latest_favorites_by_year = {}
-        for favorite in favorites:
-            release = get_release_information(favorite.release)
-            if not release or not release.date:
-                continue
-
-            if release.date.year not in latest_favorites_by_year:
-                latest_favorites_by_year[release.date.year] = release
-
-        l = list(latest_favorites_by_year.values())
-        l.sort(key=lambda x: x.date)
-
-        context["yearly_favorite_cards"] = l
-
+        context.update(get_wall_context(self.request.user))
         return context
 
 
@@ -42,21 +45,5 @@ class FavoriteHistoryView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        year = self.kwargs["year"]
-        favorites = FavoriteAlbum.objects.filter(
-            author=self.request.user,
-        ).order_by("-submission_date")
-
-        releases = []
-        for favorite in favorites:
-            release = get_release_information(favorite.release)
-            if not release or not release.date:
-                continue
-            release.__setattr__("submission_date", favorite.submission_date)
-            if release.date.year == year:
-                releases.append(release)
-
-        context["year"] = year
-        context["releases"] = releases
+        context.update(get_history_context(self.request.user, self.kwargs["year"]))
         return context
-

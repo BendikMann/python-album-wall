@@ -7,6 +7,10 @@
 <section class="card">
   <h3>Favorite Albums by Year</h3>
 
+  {% if lookup_failed %}
+    <p class="alert alert--error">Some albums could not be loaded from MusicBrainz. Please try again later.</p>
+  {% endif %}
+
   {% if yearly_favorite_cards %}
     <div class="album-grid">
       {% for item in yearly_favorite_cards %}
@@ -19,8 +23,8 @@
         </article>
       {% endfor %}
     </div>
-  {% else %}
-    <p class="muted">You have not saved any favorite albums yet.</p>
+  {% elif not lookup_failed %}
+    <p class="muted">{% if wall_owner == user %}You have{% else %}This user has{% endif %} not saved any favorite albums yet.</p>
   {% endif %}
 </section>
 {% endblock %}

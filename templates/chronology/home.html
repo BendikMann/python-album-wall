@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Home{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h1>Album Wall</h1>
+  <p class="muted">
+    Album Wall keeps a year-by-year record of each user's favorite albums.
+    It uses MusicBrainz data to search releases and preserve the history of
+    what was saved over time.
+  </p>
+
+  <div class="split-grid" style="margin-top: 1rem;">
+    <div>
+      <h3>What it does</h3>
+      <p class="muted">
+        Search for albums, save a favorite for a given year, and view the
+        timeline of those choices without losing earlier entries.
+      </p>
+    </div>
+    <div>
+      <h3>Get started</h3>
+      <p class="muted">
+        Log in to view your profile, or create an account to start building a
+        chronological album history.
+      </p>
+    </div>
+  </div>
+
+  <div style="display:flex; gap:0.75rem; flex-wrap:wrap; margin-top: 1rem;">
+    {% if user.is_authenticated %}
+      <a class="btn btn-primary" href="{% url 'profile' %}">Open profile</a>
+      <a class="btn btn-ghost" href="{% url 'album-search' %}">Search albums</a>
+    {% else %}
+      <a class="btn btn-primary" href="{% url 'login' %}">Log in</a>
+      <a class="btn btn-ghost" href="{% url 'signup' %}">Sign up</a>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

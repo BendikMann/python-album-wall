@@ -6,7 +6,9 @@
 <section class="card" style="margin-bottom: 1rem;">
   <h2>Your profile</h2>
   <ul class="clean">
-    <li><strong>Email:</strong> {{ user.email|default:user.username }}</li>
+    <li><strong>Username:</strong> {{ user.username }}</li>
+    <li><strong>Email:</strong> {{ user.email|default:"Not set" }}</li>
+    <li><strong>Your wall:</strong> <a href="{% url "user-view" user.username %}">{{ request.scheme }}://{{ request.get_host }}{% url "user-view" user.username %}</a></li>
     <li><strong>Last login:</strong> {{ user.last_login|default:"Never" }}</li>
     <li><strong>Date joined:</strong> {{ user.date_joined }}</li>
   </ul>
@@ -14,6 +16,10 @@
 
 <section class="card">
   <h3>Favorite Albums by Year</h3>
+
+  {% if lookup_failed %}
+    <p class="alert alert--error">Some albums could not be loaded from MusicBrainz. Please try again later.</p>
+  {% endif %}
 
   {% if yearly_favorite_cards %}
     <div class="album-grid">
@@ -27,7 +33,7 @@
         </article>
       {% endfor %}
     </div>
-  {% else %}
+  {% elif not lookup_failed %}
     <p class="muted">You have not saved any favorite albums yet.</p>
   {% endif %}
 </section>
