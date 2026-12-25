@@ -57,9 +57,13 @@ def search_album_titles(query: str, limit=10):
 
     # An album with exactly this title comes first, then the title and artist, then everything else.
     whole, split = results
-    exact = [album for album in whole if album["title"].replace("’", "'").lower() == query.replace("’", "'").lower()]
+    exact = [album for album in whole if _simplify(album["title"]) == _simplify(query)]
     merged = {album["mbid"]: album for album in exact + split + whole}
     return list(merged.values())[:limit]
+
+
+def _simplify(title: str) -> str:
+    return re.sub("[’‘“”'\"]", "", title).replace("‐", "-").lower()
 
 
 def _search_mirror(searches, limit) -> Optional[list[list[dict]]]:

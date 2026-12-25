@@ -13,30 +13,36 @@ OPTIONS = (
     "-c jit=off -c statement_timeout=5000"
 )
 
-# MusicBrainz mostly uses typographic punctuation, and people type the plain kind.
+# MusicBrainz mostly uses typographic punctuation, and people type the plain kind. Some titles leave it out.
 _TYPOGRAPHIC = str.maketrans("'-", "’‐")
 _PLAIN = str.maketrans("’‘“”‐", "''\"\"-")
+_WITHOUT_QUOTES = str.maketrans("", "", "'\"")
 
-# One result per album, with its first official release. The best known albums have the most releases.
+# One result per album, with its first official release and the date the album first came out. The best known albums have the most releases.
 SEARCH = """
 WITH hits AS (
     SELECT release_group.id, release_group.gid, release_group.name, artist_credit.name AS artist,
-           lower(translate(release_group.name, '’‘“”‐', '''''""-')) = lower(%(title)s) AS exact,
+           lower(translate(release_group.name, '‐’‘“”''"', '-')) = lower(%(title_without_quotes)s) AS exact,
            coalesce(release_group.type = 1, false) AS album,
-           release_group_meta.release_count
+           release_group_meta.release_count, release_group_meta.first_release_date_year AS date_year,
+           release_group_meta.first_release_date_month AS date_month, release_group_meta.first_release_date_day AS date_day
       FROM release_group
       JOIN artist_credit ON artist_credit.id = release_group.artist_credit
       JOIN release_group_meta ON release_group_meta.id = release_group.id
      WHERE mb_simple_tsvector(release_group.name)
-           @@ (plainto_tsquery('mb_simple', %(title)s) || plainto_tsquery('mb_simple', %(title_typographic)s))
+           @@ (plainto_tsquery('mb_simple', %(title)s) || plainto_tsquery('mb_simple', %(title_typographic)s)
+               || plainto_tsquery('mb_simple', %(title_without_quotes)s))
        AND (%(artist)s = '' OR mb_simple_tsvector(artist_credit.name)
-           @@ (plainto_tsquery('mb_simple', %(artist)s) || plainto_tsquery('mb_simple', %(artist_typographic)s)))
+           @@ (plainto_tsquery('mb_simple', %(artist)s) || plainto_tsquery('mb_simple', %(artist_typographic)s)
+               || plainto_tsquery('mb_simple', %(artist_without_quotes)s)))
 ), top AS (
     -- More than asked for, because albums without a date are left out below.
     SELECT * FROM hits ORDER BY exact DESC, album DESC, release_count DESC, id LIMIT %(limit)s * 3
 )
 SELECT top.name AS title, top.artist, top.gid::text AS release_group_id, first.gid::text AS mbid,
-       first.date_year, first.date_month, first.date_day
+       coalesce(top.date_year, first.date_year) AS date_year,
+       CASE WHEN top.date_year IS NULL THEN first.date_month ELSE top.date_month END AS date_month,
+       CASE WHEN top.date_year IS NULL THEN first.date_day ELSE top.date_day END AS date_day
   FROM top
  CROSS JOIN LATERAL (
     SELECT release.gid, release_event.date_year, release_event.date_month, release_event.date_day
@@ -91,8 +97,10 @@ def search_albums(searches, limit):
             results.append(connection.execute(SEARCH, {
                 "title": title,
                 "title_typographic": title.translate(_TYPOGRAPHIC),
+                "title_without_quotes": title.translate(_WITHOUT_QUOTES),
                 "artist": artist,
                 "artist_typographic": artist.translate(_TYPOGRAPHIC),
+                "artist_without_quotes": artist.translate(_WITHOUT_QUOTES),
                 "limit": limit,
             }).fetchall())
         return results
