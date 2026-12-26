@@ -1,3 +1,4 @@
+from django.contrib.auth import login
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import User
 from django.contrib.auth.views import RedirectURLMixin
@@ -12,8 +13,13 @@ from chronology.favorites import get_history_context, get_wall_context
 
 class SignUpView(CreateView):
     form_class = EmailUserCreationForm
-    success_url = reverse_lazy("login")
+    success_url = reverse_lazy("my-wall")
     template_name = "registration/signup.html"
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        login(self.request, self.object, backend="django.contrib.auth.backends.ModelBackend")
+        return response
 
 
 class ChooseUsernameView(LoginRequiredMixin, RedirectURLMixin, UpdateView):

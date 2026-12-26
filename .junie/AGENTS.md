@@ -39,6 +39,8 @@ Sharing:
 - `?record=<favorite id>` opens a wall with that album in hand, and `/tv/<username>/` is the wall for a TV or a live desktop.
 - `chronology/static/share/home.jpg` is the preview of the homepage.
 
+The home, login, signup, password and account pages share `chronology/static/site/site.css`. They show the same rooms as the 3D wall: your own, or the last one picked on the home page. `{% block kind %}` in `templates/base.html` chooses between a note on the wall and shelves.
+
 The 3D wall is in `frontend/`, and its README explains it. After changing it, run `npm run build` there and commit the result in `chronology/static/wall/`.
 
 Finding similar and opposite walls is the `discovery` app, described in `documentation/discovery.md`. `python manage.py sample_walls` runs the site with made-up people, on its own database.

@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from unittest.mock import patch
 
-from chronology.models import FavoriteAlbum
+from chronology.models import FavoriteAlbum, Wall
 from chronology.testing import FakeMusicBrainz
 from music_brainz_integration import Release
 
@@ -38,7 +38,8 @@ class AuthViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(User.objects.filter(username="tester", email=email).exists())
-        self.assertContains(response, "Log in")
+        self.assertRedirects(response, reverse("user-view", args=["tester"]))
+        self.assertTrue(response.context["user"].is_authenticated)
 
         self.client.logout()
 
@@ -61,6 +62,33 @@ class AuthViewTests(TestCase):
         response = self.client.post(reverse("logout"))
 
         self.assertRedirects(response, reverse("home"))
+
+
+    def test_signup_keeps_the_room_that_was_picked(self):
+        for username, setting, saved in (("loft-owner", "loft", ["loft"]), ("no-room", "", [])):
+            with self.subTest(setting=setting):
+                self.client.post(
+                    reverse("signup"),
+                    {"username": username, "email": f"{username}@example.com", "setting": setting,
+                     "password1": "zebra-lamp-91", "password2": "zebra-lamp-91"},
+                )
+
+                self.assertEqual(list(Wall.objects.filter(owner__username=username).values_list("setting", flat=True)), saved)
+                self.client.logout()
+
+    def test_password_can_be_changed(self):
+        self.client.force_login(User.objects.create_user(username="tester", email="t@example.com", password="secret123"))
+        self.assertContains(self.client.get(reverse("profile")), reverse("password_change"))
+        self.assertContains(self.client.get(reverse("password_change")), "Change your password")
+
+        response = self.client.post(
+            reverse("password_change"),
+            {"old_password": "secret123", "new_password1": "zebra-lamp-91", "new_password2": "zebra-lamp-91"},
+            follow=True,
+        )
+
+        self.assertContains(response, "Password changed")
+        self.assertTrue(Client().login(username="t@example.com", password="zebra-lamp-91"))
 
 
 class UsernameTests(TestCase):

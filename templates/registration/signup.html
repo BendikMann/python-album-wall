@@ -1,15 +1,42 @@
 {% extends "base.html" %}
 
-{% block title %}Sign Up{% endblock %}
+{% block title %}Start your wall{% endblock %}
+{% block kind %}has-note has-empty{% endblock %}
+
+{% block beside %}
+<p id="sign" aria-hidden="true"><span>Your</span> records<small>Waiting for the first record</small></p>
+<div id="rooms" role="group" aria-label="Wall style" hidden><button type="button" data-style="cabin">Cabin</button><button type="button" data-style="loft">Loft</button><button type="button" data-style="bar">Late bar</button></div>
+{% endblock %}
 
 {% block content %}
-<section class="card" style="max-width: 520px; margin: 1rem auto;">
-  <h2>Create your account</h2>
-  <p class="muted">Start curating your favorite albums by year.</p>
+<section class="note">
+  <h1>This wall is yours</h1>
   <form method="post">
     {% csrf_token %}
     {{ form }}
-    <button type="submit">Sign up</button>
+    <button class="main">Start your wall</button>
   </form>
+  <p>Have one already? <a href="{% url "login" %}">Log in</a></p>
 </section>
+<script>
+{
+  // The name goes on the wall as it is typed.
+  const username = document.getElementById("id_username"), painted = document.querySelector("#sign span");
+  const paint = () => (painted.textContent = username.value.trim() ? `${username.value.trim()}’s` : "Your");
+  username.addEventListener("input", paint);
+  paint();
+
+  // The room that is picked here is the one the new wall gets.
+  const rooms = document.getElementById("rooms"), buttons = [...rooms.children], setting = document.getElementById("id_setting");
+  const pick = (id) => {
+    document.body.dataset.room = setting.value = id;
+    for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.style === id));
+    try { localStorage.setItem("album-wall-style", id); } catch { /* the form still has it */ }
+  };
+  for (const button of buttons) button.onclick = () => pick(button.dataset.style);
+  const wanted = setting.value || document.body.dataset.room;
+  pick(buttons.some((button) => button.dataset.style === wanted) ? wanted : "cabin");
+  rooms.hidden = false;
+}
+</script>
 {% endblock %}

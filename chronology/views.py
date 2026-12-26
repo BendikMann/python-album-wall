@@ -11,10 +11,16 @@ from django.views.generic import TemplateView
 import music_brainz_integration
 from chronology import previews
 from chronology.favorites import get_history_context, get_wall_context
+from chronology.rooms import get_room
 
 
 class HomeView(TemplateView):
     template_name = "chronology/home.html"
+
+    def get(self, request, *args, **kwargs):
+        if request.user.is_authenticated:
+            return redirect("my-wall")
+        return super().get(request, *args, **kwargs)
 
 
 # Cache for 24 hours
@@ -67,4 +73,5 @@ class UserYearView(TemplateView):
         context = super().get_context_data(**kwargs)
         wall_owner = get_wall_owner(self.kwargs["username"])
         context.update(get_history_context(wall_owner, self.kwargs["year"]))
+        context["room"] = get_room(wall_owner)
         return context

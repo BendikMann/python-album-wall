@@ -3,14 +3,13 @@
 {% block title %}Log in{% endblock %}
 
 {% block content %}
-<section class="card" style="max-width: 460px; margin: 1rem auto;">
-  <h2>Welcome back</h2>
-  <p class="muted">Log in to view your profile and keep building your album wall.</p>
+<section class="note">
+  <h1>Back for more?</h1>
   <form method="post">
     {% csrf_token %}
     {{ form }}
-    <button type="submit">Log in</button>
+    <button class="main">Log in</button>
   </form>
-  <p><a href="{% url 'password_reset' %}">Forgot your password?</a></p>
+  <p class="row"><a href="{% url "password_reset" %}">Forgot your password?</a> <a href="{% url "signup" %}">Start a wall</a></p>
 </section>
 {% endblock %}

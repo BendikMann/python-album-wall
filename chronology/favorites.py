@@ -106,7 +106,7 @@ def get_wall_context(user):
     stacks, unplaced = get_stacks(user)
     return {
         "stacks": stacks,
-        "yearly_favorite_cards": [_card(*stack[0]) for _, stack in stacks],
+        "yearly_favorite_cards": [{**_card(*stack[0]), "behind": len(stack) - 1} for _, stack in stacks],
         "lookup_failed": _any_failed(unplaced),
     }
 
@@ -124,6 +124,8 @@ def _card(favorite, album):
     return {
         "id": str(album.release),
         "title": album.title,
+        "artist": album.artist,
+        "art": art_as_json(album, "front")["small"],
         "date": album.released,
         "submission_date": favorite.submission_date,
     }

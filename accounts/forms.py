@@ -2,12 +2,18 @@ import logging
 
 from django import forms
 from django.conf import settings
-from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, UserCreationForm
+from django.contrib.auth.forms import (
+    AuthenticationForm, PasswordChangeForm, PasswordResetForm, SetPasswordForm, UserCreationForm
+)
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.core.validators import RegexValidator
 
+from chronology.models import Wall
+
 logger = logging.getLogger(__name__)
+
+PASSWORD_HELP = "At least 8 characters, not only numbers, and nothing easy to guess."
 
 
 class UsernameField(forms.CharField):
@@ -26,19 +32,47 @@ class UsernameField(forms.CharField):
 
 
 class EmailAuthenticationForm(AuthenticationForm):
+    error_messages = {
+        **AuthenticationForm.error_messages,
+        "invalid_login": "That email and password don't go together. Check the capitals in your password.",
+    }
     username = forms.CharField(
         label="Email",
         widget=forms.EmailInput(attrs={"autofocus": True, "autocomplete": "email"}),
     )
 
 
-class EmailUserCreationForm(UserCreationForm):
+class ShortPasswordHelp:
+    """Says what a new password needs in one line, instead of Django's list."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name in ("password1", "new_password1"):
+            if name in self.fields:
+                self.fields[name].help_text = PASSWORD_HELP
+        for name in ("password2", "new_password2"):
+            if name in self.fields:
+                self.fields[name].help_text = ""
+                self.fields[name].label = "The same password again"
+
+
+class NewPasswordForm(ShortPasswordHelp, SetPasswordForm):
+    pass
+
+
+class ChangePasswordForm(ShortPasswordHelp, PasswordChangeForm):
+    pass
+
+
+class EmailUserCreationForm(ShortPasswordHelp, UserCreationForm):
     username = UsernameField()
     email = forms.EmailField(
         label="Email",
         required=True,
         widget=forms.EmailInput(attrs={"autocomplete": "email"}),
     )
+    # The room the new wall hangs in.
+    setting = forms.SlugField(max_length=40, required=False, widget=forms.HiddenInput)
 
     class Meta(UserCreationForm.Meta):
         model = User
@@ -49,6 +83,12 @@ class EmailUserCreationForm(UserCreationForm):
         if User.objects.filter(email__iexact=email).exists():
             raise forms.ValidationError("An account with this email already exists.")
         return email
+
+    def save(self, commit=True):
+        user = super().save(commit)
+        if commit and self.cleaned_data["setting"]:
+            Wall.objects.create(owner=user, setting=self.cleaned_data["setting"])
+        return user
 
 
 def _under_hourly_limit(key, limit):

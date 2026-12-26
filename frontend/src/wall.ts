@@ -32,6 +32,8 @@ export class AlbumWall {
   stacks: Stack3D[] = [];
   mode: Mode = "wall";
   steppedBack = false;
+  /** Set before start() on the home page: a note hangs where the owner's name would be, and the wall opens there. */
+  welcoming = false;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 80);
@@ -108,6 +110,7 @@ export class AlbumWall {
   /** Builds the room and hangs the sleeves, the ones in view first. */
   async start(styleId: string) {
     this.style = styles.find((s) => s.id === styleId) ?? styles[0];
+    if (this.welcoming) this.dim = 1; // it takes over from a picture, so the lights are already on
     this.resize();
     this.lastFrame = performance.now();
     this.frame = requestAnimationFrame(this.tick);
@@ -136,7 +139,7 @@ export class AlbumWall {
     const visit = ++this.visit;
     // Open on the newest stacks, with room to walk on to the owner's name.
     const half = this.wallDistance() * TAN * this.camera.aspect;
-    this.scroll = this.scrollGoal = clamp(this.layout.right + 0.8 - Math.max(0.8, half), ...this.range);
+    this.scroll = this.scrollGoal = this.welcoming ? this.range[1] : clamp(this.layout.right + 0.8 - Math.max(0.8, half), ...this.range);
     this.placeCamera(0);
     const order = this.stacks.flatMap((s) => s.sleeves.map((sleeve) => ({ s, sleeve })))
       .sort((a, b) => Math.abs(a.s.x - this.scroll) + a.sleeve.place * 1.5 - Math.abs(b.s.x - this.scroll) - b.sleeve.place * 1.5);
@@ -181,7 +184,7 @@ export class AlbumWall {
 
     if (this.roomGroup) { this.scene.remove(this.roomGroup); disposeRoom(this.roomGroup); }
     this.roomGroup = this.style.build(this.layout);
-    this.roomGroup.add(this.sign(this.layout, this.data.owner.is_you));
+    if (!this.welcoming) this.roomGroup.add(this.sign(this.layout, this.data.owner.is_you));
     this.scene.add(this.roomGroup);
     this.placeExtension();
 
@@ -216,6 +219,7 @@ export class AlbumWall {
   /** Adds something else to the room. There is one place for it, past the owner's name. */
   extend(extension: Extension) {
     this.extension = extension;
+    if (!this.roomGroup) return; // start() places it
     this.placeExtension();
     this.resize();
   }
@@ -324,6 +328,20 @@ export class AlbumWall {
 
   /** The wall as it stands now. */
   get contents() { return this.data; }
+
+  /** How large one sleeve is on the page when nobody has stepped back, in CSS pixels. */
+  get sleeveSize() { return this.canvas.clientHeight / 2 / TAN / this.wallDistance(); }
+
+  /** Where a point on the wall is on the page, in CSS pixels, and how much smaller things are there after stepping back. */
+  onPage(x: number, y: number): { left: number; top: number; scale: number } {
+    this.camera.updateMatrixWorld(); // it may have moved since the last picture was drawn
+    const page = this.canvas.getBoundingClientRect(), p = new THREE.Vector3(x, y, 0).project(this.camera);
+    return {
+      left: page.left + ((p.x + 1) / 2) * page.width,
+      top: page.top + ((1 - p.y) / 2) * page.height,
+      scale: this.wallDistance() / this.camera.position.z,
+    };
+  }
 
   /** Walks to where a year's front cover is, or will be, and says where that is on the page. */
   async slot(year: number): Promise<{ left: number; top: number; width: number; height: number }> {

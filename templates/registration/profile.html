@@ -1,40 +1,51 @@
 {% extends "base.html" %}
 
-{% block title %}Profile{% endblock %}
+{% block title %}Your account{% endblock %}
+{% block kind %}shelves{% endblock %}
+{% block main %} class="with-note"{% endblock %}
+
+{% block header %}
+<a class="button" href="{% url "my-wall" %}">Your wall</a>
+<nav><a class="button" href="{% url "album-search" %}">Add a record</a></nav>
+{% endblock %}
 
 {% block content %}
-<section class="card" style="margin-bottom: 1rem;">
-  <h2>Your profile</h2>
-  <ul class="clean">
-    <li><strong>Username:</strong> {{ user.username }}</li>
-    <li><strong>Email:</strong> {{ user.email|default:"Not set" }}</li>
-    <li><strong>Your wall:</strong> <a href="{% url "user-view" user.username %}">{{ request.scheme }}://{{ request.get_host }}{% url "user-view" user.username %}</a></li>
-    <li><strong>Last login:</strong> {{ user.last_login|default:"Never" }}</li>
-    <li><strong>Date joined:</strong> {{ user.date_joined }}</li>
-  </ul>
+<section class="note">
+  <h1>{{ user.username }}</h1>
+  <dl class="facts">
+    <dt>Link to your wall</dt>
+    <dd><a href="{% url "user-view" user.username %}">{{ request.get_host }}{% url "user-view" user.username %}</a></dd>
+    <dt>Email</dt>
+    <dd>{{ user.email|default:"Not set" }}</dd>
+    <dt>Here since</dt>
+    <dd>{{ user.date_joined|date:"j F Y" }}</dd>
+  </dl>
+  <div class="row">
+    <form method="post" action="{% url "logout" %}">{% csrf_token %}<button>Log out</button></form>
+    <a href="{% url "password_change" %}">Change password</a>
+  </div>
 </section>
 
-<section class="card">
-  <h3>Favorite Albums by Year</h3>
-
-  {% if lookup_failed %}
-    <p class="alert alert--error">Some albums could not be loaded from MusicBrainz. Please try again later.</p>
-  {% endif %}
-
+<section>
+  <h2 class="painted">Your stacks</h2>
+  {% if lookup_failed %}<p class="said">Some albums could not be loaded from MusicBrainz. Please try again later.</p>{% endif %}
   {% if yearly_favorite_cards %}
-    <div class="album-grid">
+    <p class="said">Pick a year to see everything that was ever in front.</p>
+    <ul class="ledges">
       {% for item in yearly_favorite_cards %}
-        <article class="album-card">
-          <h4>{{ item.date.year }}</h4>
-          <a href="{% url "favorite-history" item.date.year %}">
-            <img src="{% url "album-cover" item.id %}" alt="Cover art for {{ item.title|default:item.id }}" width="200" height="200">
+        <li>
+          <a class="stack" href="{% url "favorite-history" item.date.year %}">
+            {% if item.behind > 1 %}<i></i>{% endif %}{% if item.behind %}<i></i>{% endif %}
+            <img src="{{ item.art }}" alt="{{ item.date.year }}: {{ item.title|default:item.id }} by {{ item.artist }}" loading="lazy">
           </a>
-          <p class="muted">{{ item.title|default:item.id }}</p>
-        </article>
+          <div class="ledge" aria-hidden="true"><span>{{ item.date.year }}</span></div>
+          <p class="about">{{ item.title|default:item.id }} <span>{{ item.artist }}</span></p>
+        </li>
       {% endfor %}
-    </div>
+    </ul>
   {% elif not lookup_failed %}
-    <p class="muted">You have not saved any favorite albums yet.</p>
+    <p class="said">You have not saved any favorite albums yet.</p>
+    <a class="button" href="{% url "album-search" %}">Hang the first one</a>
   {% endif %}
 </section>
 {% endblock %}

@@ -26,10 +26,17 @@ commit them after every change here.
 | `rooms.ts` | The settings: cabin, loft and late bar |
 | `light.ts` | How light falls in each setting |
 | `postcards.ts` | The postcards from other walls |
+| `welcome.ts` | Keeps the note on the home page in its place on the wall |
 | `art.ts`, `designs.ts` | Painted covers, used when a picture is missing and for the samples |
 
 **To add a setting,** write another `RoomStyle` in `rooms.ts` and put it in `styles`. It says how many
-rows it has, its colors and light, and builds its wall and ledges from the layout it is given.
+rows it has, its colors and light, and builds its wall and ledges from the layout it is given. The pages around the
+wall need it too: its colors in `chronology/static/site/site.css`, a button in `templates/registration/signup.html`,
+and its pictures, which `pictures.mjs` takes. Run that again after changing how a room looks.
+
+**The home page** shows the sample collection with the note from `templates/chronology/home.html`. While the wall
+loads, and without 3D, there is a picture of it. Phones keep the picture until someone taps "Look around in 3D", because
+starting the wall could keep them too busy to answer a tap on the note's buttons.
 
 **Backgrounds.** The address picks a setting and a view: `#bar-display` walks along the wall and takes
 records down, and `#cabin-still` stays put. Both hide every control.
