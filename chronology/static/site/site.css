@@ -1,0 +1,173 @@
+/* The pages around the wall. Colors and letters are those of the 3D wall, frontend/src/ui.css, and the crate. */
+@font-face { font-family: "Slab"; src: url("../crate/fonts/rokkitt.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Hand"; src: url("../crate/fonts/reenie-beanie.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Stencil"; src: url("../crate/fonts/stardos-stencil.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Loft sign"; src: url("fonts/barlow-condensed.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Bar sign"; src: url("fonts/limelight.woff2") format("woff2"); font-display: swap; }
+
+/* The rooms. The pictures are taken from the 3D wall, see frontend/README.md. */
+body {
+  --paper: #efe2c6; --ink: #251a12; --dark: #1a110b; --paint: #e9dcc0; --sign: "Slab", Rockwell, Georgia, serif;
+  --records: url("rooms/cabin-records.webp"); --empty: url("rooms/cabin-empty.webp"); --bare: url("rooms/cabin-bare.webp");
+}
+body[data-room="loft"] {
+  --paper: #1f2022; --ink: #f6f1e6; --dark: #a5a39d; --paint: #2a2724; --sign: "Loft sign", "Arial Narrow", sans-serif;
+  --records: url("rooms/loft-records.webp"); --empty: url("rooms/loft-empty.webp"); --bare: url("rooms/loft-bare.webp");
+}
+body[data-room="bar"] {
+  --paper: #f3dcae; --ink: #0c2224; --dark: #06100f; --paint: #f1d9a4; --sign: "Bar sign", Georgia, serif;
+  --records: url("rooms/bar-records.webp"); --empty: url("rooms/bar-empty.webp"); --bare: url("rooms/bar-bare.webp");
+}
+
+/* A note taped to the wall */
+.note {
+  position: relative; z-index: 2; box-sizing: border-box; width: clamp(340px, 46vh, 520px); margin: 0 2.6vh; padding: 40px 30px 28px;
+  color: #2b2320; background: linear-gradient(100deg, #f8efd9, #ecdcb9); border-radius: 2px; box-shadow: 0 14px 34px rgb(0 0 0 / .5);
+  font: 18px/1.4 "Slab", Rockwell, Georgia, serif; text-shadow: none;
+}
+.note::before { /* tape */
+  content: ""; position: absolute; top: -13px; left: 50%; width: 110px; height: 28px; margin-left: -55px;
+  background: rgb(226 208 160 / .82); transform: rotate(-2deg); box-shadow: 0 1px 3px rgb(0 0 0 / .25);
+}
+.note *, .note *::before { box-sizing: border-box; }
+.note h1, .note h2 { margin: 0 0 14px; font: 400 44px/.95 "Hand", "Segoe Print", "Bradley Hand", cursive; color: #1f2c52; text-wrap: balance; overflow-wrap: anywhere; }
+.note p { margin: 0 0 12px; text-wrap: pretty; }
+.note > :last-child { margin-bottom: 0; }
+.note .name { margin: 0 0 12px; font: 700 20px/1 "Stencil", Rockwell, serif; color: #7a3b2c; }
+.note a:not(.button) { color: #1f2c52; text-underline-offset: 3px; }
+.note :is(a, button, input):focus-visible { outline: 3px solid #1f2c52; outline-offset: 2px; box-shadow: none; }
+.answers { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 16px; }
+
+.button, .page button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 2px 16px 0; border: 0; border-radius: 3px;
+  font: 18px/1 "Slab", Rockwell, Georgia, serif; text-align: center; text-decoration: none; cursor: pointer;
+  background: var(--paper); color: var(--ink); box-shadow: 0 1px 0 rgb(255 255 255 / .25) inset, 0 3px 8px rgb(0 0 0 / .4);
+}
+.note :is(.button, button) { flex: 1 1 auto; background: #e6d3a8; color: #251a12; box-shadow: 0 1px 0 rgb(255 255 255 / .4) inset, 0 2px 5px rgb(0 0 0 / .3); }
+.note :is(.button.main, button.main) { background: #7c2d1c; color: #fbeed3; }
+:is(.button, .page button):hover { filter: brightness(1.12); }
+:is(.button, .page button):active { transform: translateY(1px); }
+
+/* Writing on a note */
+.note form { margin: 0 0 16px; }
+.note form > div { margin: 0 0 12px; }
+.note label { display: block; font-size: 16px; line-height: 1.3; color: #7a3b2c; }
+.note input:not([type="hidden"]) {
+  display: block; width: 100%; min-height: 44px; padding: 4px 0 0; border: 0; border-bottom: 1px solid #55698a; border-radius: 0; background: none; appearance: none;
+  color: #1f2c52; font: 32px/1.1 "Hand", "Segoe Print", "Bradley Hand", cursive;
+}
+.note input[type="password"] { font: 24px/1.1 "Slab", Rockwell, Georgia, serif; letter-spacing: .12em; }
+.note input:not([type="hidden"]):focus-visible { outline: 0; border-bottom: 3px solid #1f2c52; margin-bottom: -2px; }
+.note input:-webkit-autofill { -webkit-text-fill-color: #1f2c52; box-shadow: 0 0 0 99px #f3e7cb inset; }
+.note input[aria-invalid] { border-bottom-color: #a3200d; }
+.helptext { font-size: 16px; line-height: 1.3; color: #5b4c40; }
+.errorlist { margin: 2px 0; padding: 0; list-style: none; font-weight: 600; line-height: 1.25; color: #a3200d; }
+.note form button { width: 100%; margin-top: 8px; }
+
+/* ---- The home page: the sample wall with a note on it. wall.css comes first. ---- */
+.home { background: var(--dark) var(--records) right center / auto 100% no-repeat; }
+.home #view { pointer-events: none; }
+.home:not(.hung) :is(#view, #tools) { opacity: 0; visibility: hidden; }
+.home.hung #view { pointer-events: auto; }
+.home #welcome { position: fixed; inset: 0 0 68px auto; height: fit-content; margin-block: auto; }
+.home #welcome .button { font-size: 19px; }
+.home:is(.holding, :not([data-mode="wall"], [data-mode=""])) #welcome { opacity: 0; visibility: hidden; }
+.home #welcome { transition: opacity .4s, visibility .4s; }
+.home #notice { display: none; }
+.home:not(.hung) .if-3d { visibility: hidden; }
+.home.failed .if-3d, .home #share-wall, .home #share-record, .home:not(.strayed) #door { display: none; }
+
+@media (max-height: 800px) and (min-aspect-ratio: 1/1) {
+  .note { width: 360px; padding: 30px 24px 20px; font-size: 17px; line-height: 1.3; }
+  .note h1 { font-size: 38px; margin-bottom: 8px; }
+  .note p { margin-bottom: 8px; }
+  .answers { margin: 14px 0 12px; }
+}
+@media (max-height: 560px) and (min-aspect-ratio: 1/1) { #welcome :is(.name, .if-3d, .answers ~ p) { display: none; } }
+
+@media (max-aspect-ratio: 1/1) {
+  .home { --view: 54dvh; background: var(--records) 55% 0 / auto var(--view) no-repeat, var(--dark) var(--bare) center / cover fixed; }
+  .home.hung { background: var(--dark) var(--bare) center / cover fixed; }
+  .home.holding { background: linear-gradient(rgb(20 12 7 / .82), rgb(20 12 7 / .82)), var(--dark) var(--bare) center / cover fixed; }
+  html:has(.home) { height: auto; overflow: visible; }
+  body.home { height: auto; min-height: 100dvh; overflow: hidden auto; padding: calc(var(--view) + 18px) 16px 24px; }
+  .home #view { position: absolute; inset: 0 0 auto; height: var(--view); touch-action: pan-y; }
+  .home:not([data-mode="wall"]) #view { height: 100dvh; }
+  .home::after { display: none; }
+  .home #tools { position: absolute; top: calc(var(--view) - 68px); bottom: auto; }
+  .home #welcome { position: relative; inset: auto; width: auto; max-width: 560px; margin: 0 auto; }
+}
+
+/* ---- Every other page ---- */
+.page { min-height: 100dvh; margin: 0; display: flex; flex-direction: column; box-sizing: border-box; color: var(--paint); background: var(--dark); font: 18px/1.4 "Slab", Rockwell, Georgia, serif; }
+.page > .room { position: fixed; z-index: -1; inset: 0; background: var(--bare) center top / cover; }
+.page > .room::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgb(20 12 7 / .5)); }
+[data-room="loft"] > .room::after { opacity: .3; }
+.page:is(.has-records, .has-empty) > .room { background: var(--records) right center / auto 100% no-repeat; }
+.page.has-empty > .room { background: var(--empty) left center / cover; }
+.page > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 16px 20px; }
+.page > header nav, .page > header form { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.page > main { flex: 1; display: grid; box-sizing: border-box; padding: 16px 20px 40px; }
+.page :is(.button, button):focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.page [hidden] { display: none; }
+
+/* One note: at the place where the home page has its own */
+.page.has-note { min-height: 100dvh; }
+.has-note > header { position: absolute; inset: 0 auto auto 0; z-index: 3; }
+.has-note > main { padding: 40px 0; align-items: center; justify-items: end; }
+#rooms { position: fixed; z-index: 3; left: 20px; bottom: 16px; }
+#rooms button { border-radius: 0; }
+#rooms button:first-child { border-radius: 3px 0 0 3px; }
+#rooms button:last-child { border-radius: 0 3px 3px 0; }
+#rooms button[aria-pressed="false"] { background: color-mix(in srgb, var(--paper) 62%, var(--ink)); }
+
+/* Painted on the wall, as on the wall itself */
+#sign { position: fixed; z-index: 0; left: 0; right: calc(clamp(340px, 46vh, 520px) + 5vh); top: 37%; margin: 0; padding: 0 24px; translate: 0 -50%; text-align: center; font: 600 clamp(38px, 8.4vh, 88px)/1.04 var(--sign); overflow-wrap: anywhere; opacity: .92; }
+#sign small { display: block; margin-top: 8px; font-size: .46em; font-weight: 400; }
+
+@media (max-aspect-ratio: 1/1) {
+  .page:is(.has-records, .has-empty) > .room { background: var(--bare) center top / cover; }
+  .has-note > header { position: static; }
+  .has-note > main { padding: 20px 16px 32px; align-items: start; justify-items: center; }
+  .has-note .note { width: 100%; max-width: 520px; margin: 0; }
+  .page #sign { position: static; translate: none; padding: 4px 16px 0; font-size: 40px; }
+  .page #sign small { margin-top: 2px; }
+  #rooms { position: static; justify-content: center; display: flex; padding: 14px 16px 0; }
+}
+
+/* ---- Your account, and one year's stack ---- */
+.shelves > main { width: 100%; max-width: 1240px; margin: 0 auto; gap: 40px 56px; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.shelves .note { width: 100%; max-width: 460px; margin: 8px auto 0; }
+.painted { margin: 0 0 8px; font: 600 40px/1.1 var(--sign); }
+.shelves .said { width: fit-content; max-width: 60ch; margin: 0 0 24px; padding: 7px 14px 5px; background: #f4ead2; color: #2b2320; border-radius: 2px; box-shadow: 0 3px 8px rgb(0 0 0 / .4); }
+@media (min-width: 900px) { .shelves > main.with-note { grid-template-columns: 400px minmax(0, 1fr); } .shelves .note { position: sticky; top: 24px; align-self: start; } }
+.facts { margin: 0 0 16px; }
+.facts dt { font-size: 16px; line-height: 1.2; color: #7a3b2c; }
+.facts dd { margin: 0 0 10px; overflow-wrap: anywhere; }
+.facts .written { font: 32px/1.05 "Hand", "Segoe Print", "Bradley Hand", cursive; color: #1f2c52; }
+.note .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.note .row form { margin: 0; }
+.note .row form button { width: auto; margin: 0; }
+
+.ledges { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 34px 0; margin: 0; padding: 0; list-style: none; }
+.ledges.large { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+.ledges li { display: flex; flex-direction: column; min-width: 0; }
+.stack { position: relative; display: block; width: calc(100% - 44px); max-width: 300px; aspect-ratio: 1; margin: 0 auto; border-radius: 2px; transition: transform .2s; }
+.stack:is(a):hover { transform: translateY(-5px); }
+.stack:is(a):focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+.stack img, .stack i { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 2px; transform-origin: 50% 100%; }
+.stack img { object-fit: cover; box-shadow: 0 4px 14px rgb(0 0 0 / .5); }
+.stack i { background: #cbb48b; box-shadow: 0 2px 8px rgb(0 0 0 / .5); transform: translateX(7px) rotate(.8deg); }
+.stack i:nth-of-type(2) { background: #6d5842; transform: translateX(-6px) rotate(-.9deg); }
+.ledge { position: relative; height: 40px; display: grid; place-items: center; font-size: 25px; line-height: 1; padding-top: 4px; color: #f0e2c4; background: linear-gradient(rgb(255 220 160 / .22), transparent 8px, rgb(0 0 0 / .3)), url("../crate/ledge.webp") center / 130% 100%; box-shadow: 0 14px 20px -4px rgb(0 0 0 / .6); }
+.about { width: fit-content; max-width: calc(100% - 20px); box-sizing: border-box; margin: 14px auto 0; padding: 7px 12px 5px; text-align: center; font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; background: #f4ead2; color: #2b2320; border-radius: 2px; box-shadow: 0 3px 8px rgb(0 0 0 / .4); }
+.about span { display: block; }
+[data-room="loft"] .ledge { height: 9px; padding: 0; background: #1d1e20; box-shadow: 0 12px 14px -4px rgb(0 0 0 / .4); }
+[data-room="loft"] .ledge span { position: absolute; top: 4px; padding: 5px 11px 3px; background: #efe3c8; color: #25211d; font-size: 19px; box-shadow: 0 2px 4px rgb(0 0 0 / .35); }
+[data-room="loft"] .ledge:not(:empty) + .about { margin-top: 32px; }
+[data-room="bar"] .ledge { height: 26px; padding: 0; background: linear-gradient(#c08b45 0 4px, #4d2a19 4px, #1f0f09); }
+[data-room="bar"] .ledge span { position: absolute; top: 34px; color: #ffe3e6; font-size: 26px; text-shadow: 0 0 6px #ff3d6e, 0 0 16px #ff2f62, 0 0 30px #ff2f62; }
+[data-room="bar"] .ledge:not(:empty) + .about { margin-top: 44px; }
+
+@media (max-width: 480px) { .ledges:not(.large) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stack { width: calc(100% - 28px); } }
+@media (prefers-reduced-motion: reduce) { .home #welcome, .stack { transition: none; } }

@@ -21,9 +21,16 @@ class HomeViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Album Wall")
-        self.assertContains(response, "year-by-year record of each user's favorite albums")
+        self.assertContains(response, "One favorite album for every year.")
         self.assertContains(response, reverse("login"))
         self.assertContains(response, reverse("signup"))
+
+    def test_homepage_leads_owners_to_their_wall(self):
+        self.client.force_login(User.objects.create_user(username="tester"))
+
+        response = self.client.get(reverse("home"), follow=True)
+
+        self.assertRedirects(response, reverse("user-view", args=["tester"]))
 
 
 class CoverArtViewTests(TestCase):

@@ -1,41 +1,29 @@
-{% extends "base.html" %}
-
-{% block title %}Home{% endblock %}
-
-{% block content %}
-<section class="card">
-  <h1>Album Wall</h1>
-  <p class="muted">
-    Album Wall keeps a year-by-year record of each user's favorite albums.
-    It uses MusicBrainz data to search releases and preserve the history of
-    what was saved over time.
-  </p>
-
-  <div class="split-grid" style="margin-top: 1rem;">
-    <div>
-      <h3>What it does</h3>
-      <p class="muted">
-        Search for albums, save a favorite for a given year, and view the
-        timeline of those choices without losing earlier entries.
-      </p>
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  {% include "_head.html" %}
+  <title>Album Wall</title>
+  <meta name="description" content="Hang your favorite album of every year on a wall that other people can visit.">
+  <link rel="stylesheet" href="{% static "wall/wall.css" %}">
+  <link rel="stylesheet" href="{% static "site/site.css" %}">
+  <script type="module" src="{% static "wall/wall.js" %}"></script>
+</head>
+<body class="home" data-room="">
+{% include "_room.html" %}
+{# The sample wall, built by frontend/src/main.ts. Until it's ready, and without 3D, there is a picture of it. #}
+<main id="wall" data-join="{% url "signup" %}">
+  <p id="notice"></p>
+  <section id="welcome" class="note">
+    <p class="name">Album Wall</p>
+    <h1>One favorite album for every year.</h1>
+    <p>Hang yours here. When a year gets a new favorite, it goes in front of the old one. Nothing ever comes down, so each stack shows how your taste changed.</p>
+    <p class="if-3d">These records are made up. Take one down and flip through its stack.</p>
+    <div class="answers">
+      <a class="button main" href="{% url "signup" %}">Start your wall</a>
+      <a class="button" href="{% url "login" %}">Log in</a>
     </div>
-    <div>
-      <h3>Get started</h3>
-      <p class="muted">
-        Log in to view your profile, or create an account to start building a
-        chronological album history.
-      </p>
-    </div>
-  </div>
-
-  <div style="display:flex; gap:0.75rem; flex-wrap:wrap; margin-top: 1rem;">
-    {% if user.is_authenticated %}
-      <a class="btn btn-primary" href="{% url 'profile' %}">Open profile</a>
-      <a class="btn btn-ghost" href="{% url 'album-search' %}">Add a record</a>
-    {% else %}
-      <a class="btn btn-primary" href="{% url 'login' %}">Log in</a>
-      <a class="btn btn-ghost" href="{% url 'signup' %}">Sign up</a>
-    {% endif %}
-  </div>
-</section>
-{% endblock %}
+    <p>Anyone with your link can visit, and it looks good on a TV.</p>
+  </section>
+</main>
+</body>
+</html>

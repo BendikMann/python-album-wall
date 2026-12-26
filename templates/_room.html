@@ -1,0 +1,4 @@
+{# Before there is an account, the room is the one that was last picked on the home page. #}
+<script>
+  if (!document.body.dataset.room) try { document.body.dataset.room = localStorage.getItem("album-wall-style") || ""; } catch { /* the cabin is fine */ }
+</script>

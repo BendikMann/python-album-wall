@@ -6,6 +6,7 @@ import { Postcards } from "./postcards";
 import { styles } from "./rooms";
 import { sharing } from "./share";
 import { AlbumWall, type Held, type Mode } from "./wall";
+import { Welcome } from "./welcome";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const page = document.body, host = $("wall");
@@ -58,6 +59,10 @@ async function start() {
 
   if (picture) return sendPicture(wall, picture);
 
+  /** The home page has a note beside the sample collection, which tells what this is. */
+  const note = document.getElementById("welcome");
+  if (note) { wall.welcoming = true; wall.extend(new Welcome(wall, note)); }
+
   // The same stacks as buttons, for keyboards and screen readers.
   const list = $("stacks");
   function listStacks() {
@@ -77,7 +82,7 @@ async function start() {
     page.classList.toggle("visiting", !data.owner.is_you);
     // The way out: to your account from your own wall, and from anyone else's to yours.
     const door = $<HTMLAnchorElement>("door");
-    door.hidden = !src;
+    door.hidden = !src && !join;
     door.href = (data.owner.is_you ? account : me || join) ?? "/";
     door.textContent = data.owner.is_you ? "Account" : me ? "Your wall" : "Make your own";
   }
@@ -208,8 +213,8 @@ async function start() {
     page.classList.remove("quiet");
     clearTimeout(quiet);
     quiet = window.setTimeout(() => {
-      // A new owner has nothing to look at yet but the way to begin.
-      if (data.stacks.length || !data.owner.is_you) page.classList.add("quiet");
+      // A new owner has nothing to look at yet but the way to begin, and so does a newcomer on the home page.
+      if (!note && (data.stacks.length || !data.owner.is_you)) page.classList.add("quiet");
     }, 5000);
   };
   for (const event of ["pointermove", "pointerdown", "keydown", "focusin"]) addEventListener(event, wake);

@@ -1,29 +1,26 @@
 {% extends "base.html" %}
 
-{% block title %}Favorite History{% endblock %}
+{% block title %}Favorites of {{ year }}{% endblock %}
+{% block kind %}shelves{% endblock %}
+{% block header %}<a class="button" href="{% url "user-view" username %}">Back to the wall</a>{% endblock %}
 
 {% block content %}
-<section class="card">
-  <h2>Favorite album history for {{ year }}</h2>
-
-  {% if lookup_failed %}
-    <p class="alert alert--error">Some albums could not be loaded from MusicBrainz. Please try again later.</p>
-  {% endif %}
-
+<section>
+  <h1 class="painted">{% block heading %}{{ username }}’s {{ year }}{% endblock %}</h1>
+  {% if lookup_failed %}<p class="said">Some albums could not be loaded from MusicBrainz. Please try again later.</p>{% endif %}
   {% if releases %}
-    <div class="album-grid">
+    <p class="said">The favorite comes first, then the ones behind it.</p>
+    <ul class="ledges large">
       {% for release in releases %}
-        <article class="album-card">
-          <img src="{% url "album-cover" release.id %}" alt="Cover art for {{ release.title|default:release.id }}" width="200" height="200">
-          <p><strong>{{ release.title|default:release.id }}</strong></p>
-          <p class="muted">Submitted: {{ release.submission_date }}</p>
-        </article>
+        <li>
+          <div class="stack"><img src="{{ release.art }}" alt="{{ release.title|default:release.id }} by {{ release.artist }}" loading="lazy"></div>
+          <div class="ledge"></div>
+          <p class="about">{{ release.title|default:release.id }} <span>{{ release.artist }}</span> <span>Hung {{ release.submission_date|date:"j F Y" }}</span></p>
+        </li>
       {% endfor %}
-    </div>
+    </ul>
   {% elif not lookup_failed %}
-    <p class="muted">No submissions found for {{ year }}.</p>
+    <p class="said">No favorites from {{ year }}.</p>
   {% endif %}
-
-  <p style="margin-top: 1rem;"><a href="{% url "user-view" username %}">Back to profile</a></p>
 </section>
 {% endblock %}

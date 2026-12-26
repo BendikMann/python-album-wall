@@ -3,13 +3,13 @@
 {% block title %}Pick a username{% endblock %}
 
 {% block content %}
-<section class="card" style="max-width: 520px; margin: 1rem auto;">
-  <h2>Pick a username</h2>
-  <p class="muted">The link to your wall used to show your email address. It will show this username instead. You still log in with your email.</p>
+<section class="note">
+  <h1>Pick a username</h1>
+  <p>The link to your wall used to show your email address. It will show this username instead. You still log in with your email.</p>
   <form method="post">
     {% csrf_token %}
     {{ form }}
-    <button type="submit">Save username</button>
+    <button class="main">Save username</button>
   </form>
 </section>
 {% endblock %}
