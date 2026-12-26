@@ -9,6 +9,7 @@ import psycopg
 from django.test import SimpleTestCase, override_settings
 
 import music_brainz_integration
+import musicbrainz_mirror
 
 
 def album(title, artist="Artist", release_count=1, **date):
@@ -40,7 +41,9 @@ class TestSearch(SimpleTestCase):
 
         results = music_brainz_integration.search_albums(" OK  Computer")
 
-        mirror.assert_called_once_with([("OK Computer", ""), ("", "OK Computer")], 24)
+        mirror.assert_called_once_with(
+            [("OK Computer", ""), ("", "OK Computer")], 24, [("OK", "Computer"), ("Computer", "OK")]
+        )
         website.assert_not_called()
         self.assertEqual([result["date"] for result in results], ["1997-05-21", "1997-05", "1997"])
 
@@ -80,6 +83,23 @@ class TestSearch(SimpleTestCase):
 
         self.assertEqual([result["title"] for result in results], ["OK Computer", "Radiohead"])
 
+    def test_title_and_artist_need_no_by_between_them(self, mirror, website):
+        real, tribute = album("OK Computer", "Radiohead", 39), album("OK Computer Tribute to Radiohead", "Quartet", 2)
+        rows = {("ok computer radiohead", ""): [tribute], ("ok computer", "radiohead"): [real]}
+        mirror.side_effect = lambda searches, limit, guesses: [rows.get(pair, []) for pair in searches + guesses]
+
+        for query in ("ok computer radiohead", "radiohead ok computer"):
+            results = music_brainz_integration.search_albums(query)
+            self.assertEqual(results[0]["mbid"], real["mbid"])
+        website.assert_not_called()
+
+    def test_little_words_are_not_guessed_to_be_an_artist(self, mirror, website):
+        mirror.return_value = [[album("Kid A", "Radiohead")], []]
+
+        music_brainz_integration.search_albums("Kid A")
+
+        self.assertEqual(mirror.call_args.args[2], [])
+
     def test_by_can_be_part_of_the_title_or_come_before_the_artist(self, mirror, website):
         exact, tribute, by_artist = album("Stand by Me"), album("Stand by Me Tribute"), album("Stand", "Me")
         mirror.return_value = [[tribute, exact], [], [by_artist]]
@@ -95,6 +115,17 @@ class TestSearch(SimpleTestCase):
         self.assertEqual(query.count('"') % 2, 0)
         self.assertIn("artistname:bjork*", query)
         self.assertNotIn('"-"', query)
+
+
+class TestMirrorSearch(SimpleTestCase):
+    @patch("musicbrainz_mirror._search")
+    @patch("musicbrainz_mirror._connect")
+    def test_a_slow_guess_does_not_lose_the_other_results(self, connect, search):
+        search.side_effect = [["title"], psycopg.errors.QueryCanceled("too slow"), ["guess"]]
+
+        results = musicbrainz_mirror.search_albums([("a b", "")], 5, [("a", "b"), ("b", "a")])
+
+        self.assertEqual(results, [["title"], [], ["guess"]])
 
 
 class TestWebsiteLimits(SimpleTestCase):

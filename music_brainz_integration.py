@@ -45,7 +45,7 @@ def search_albums(query: str, limit=24) -> list[dict]:
     query = " ".join(query.split())
     if not query:
         return []
-    # The mirror only knows whole words, and needs a "by" between the title and the artist.
+    # The mirror only knows whole words.
     return _search_mirror(query, limit) or _search_website(query, limit)
 
 
@@ -57,25 +57,46 @@ def _split_query(query: str) -> list[tuple[str, str]]:
     return searches
 
 
+# On their own these fit hundreds of thousands of names, which is slow and says nothing.
+_LITTLE_WORDS = {"a", "an", "and", "in", "of", "the", "to"}
+
+
+def _guess_splits(query: str) -> list[tuple[str, str]]:
+    """Every place where the title can end and the artist begin, or the other way around: "ok computer radiohead".
+
+    Artists with short names come first, because long queries may run out of time.
+    """
+    words = query.split()
+    guesses = []
+    for length in range(1, len(words)):
+        guesses.append((" ".join(words[:-length]), " ".join(words[-length:])))
+        guesses.append((" ".join(words[length:]), " ".join(words[:length])))
+    return [
+        guess for guess in guesses if not any(_LITTLE_WORDS.issuperset(part.lower().split()) for part in guess)
+    ]
+
+
 def _search_mirror(query: str, limit: int) -> list[dict]:
     if not musicbrainz_mirror.is_configured():
         return []
 
     searches = _split_query(query)
+    guesses = _guess_splits(query)
     try:
-        results = musicbrainz_mirror.search_albums(searches, limit)
+        results = musicbrainz_mirror.search_albums(searches, limit, guesses)
     except psycopg.Error as error:
         logger.warning("Searching the MusicBrainz website, because the local database failed: %s", error)
         return []
 
     ranked = {}
-    for (title, artist), rows in zip(searches, results):
+    for (title, artist), rows in zip(searches + guesses, results):
         for row in rows:
             score = math.log2(max(row["release_count"], 1)) + 2 * row["album"]
-            if title and _simplify(row["title"]) == _simplify(title):
-                score += 3
-            if artist and _simplify(row["artist"]) == _simplify(artist):
-                score += 3
+            exact_title = bool(title) and _simplify(row["title"]) == _simplify(title)
+            exact_artist = bool(artist) and _simplify(row["artist"]) == _simplify(artist)
+            score += 3 * exact_title + 3 * exact_artist
+            if (title, artist) in guesses and not (exact_title or exact_artist):
+                score -= 3
             previous = ranked.get(row["release_group_id"])
             if previous is None or score > previous[0]:
                 ranked[row["release_group_id"]] = score, row

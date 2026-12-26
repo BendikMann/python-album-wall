@@ -2,6 +2,8 @@
 
 Set MUSICBRAINZ_DATABASE to use it. The functions raise psycopg.Error when it can't answer.
 """
+import time
+
 import psycopg
 from django.conf import settings
 from psycopg.rows import dict_row
@@ -12,6 +14,8 @@ OPTIONS = (
     "-c default_transaction_read_only=on -c search_path=musicbrainz,public "
     "-c jit=off -c statement_timeout=5000"
 )
+
+GUESSING_SECONDS = 1
 
 # MusicBrainz mostly uses typographic punctuation, and people type the plain kind. Some titles leave it out.
 _TYPOGRAPHIC = str.maketrans("'-", "’‐")
@@ -94,26 +98,42 @@ def is_configured():
 
 def _connect():
     return psycopg.connect(
-        settings.MUSICBRAINZ_DATABASE, options=OPTIONS, connect_timeout=2, row_factory=dict_row
+        settings.MUSICBRAINZ_DATABASE, options=OPTIONS, connect_timeout=2, row_factory=dict_row, autocommit=True
     )
 
 
-def search_albums(searches, limit):
-    """Returns the rows for each (title, artist) in searches. Either one can be empty."""
+def search_albums(searches, limit, guesses=()):
+    """Returns the rows for each (title, artist) in searches and guesses. Either one can be empty.
+
+    Guesses only get GUESSING_SECONDS together. The ones that take longer have no rows.
+    """
     with _connect() as connection:
-        results = []
-        for title, artist in searches:
-            title, artist = title.translate(_PLAIN), artist.translate(_PLAIN)
-            results.append(connection.execute(SEARCH, {
-                "title": title,
-                "title_typographic": title.translate(_TYPOGRAPHIC),
-                "title_without_quotes": title.translate(_WITHOUT_QUOTES),
-                "artist": artist,
-                "artist_typographic": artist.translate(_TYPOGRAPHIC),
-                "artist_without_quotes": artist.translate(_WITHOUT_QUOTES),
-                "limit": limit,
-            }).fetchall())
+        results = [_search(connection, title, artist, limit) for title, artist in searches]
+        end = time.monotonic() + GUESSING_SECONDS
+        for title, artist in guesses:
+            left = int((end - time.monotonic()) * 1000)
+            rows = []
+            if left > 0:
+                connection.execute("SELECT set_config('statement_timeout', %s, false)", [str(left)])
+                try:
+                    rows = _search(connection, title, artist, limit)
+                except psycopg.errors.QueryCanceled:
+                    pass
+            results.append(rows)
         return results
+
+
+def _search(connection, title, artist, limit):
+    title, artist = title.translate(_PLAIN), artist.translate(_PLAIN)
+    return connection.execute(SEARCH, {
+        "title": title,
+        "title_typographic": title.translate(_TYPOGRAPHIC),
+        "title_without_quotes": title.translate(_WITHOUT_QUOTES),
+        "artist": artist,
+        "artist_typographic": artist.translate(_TYPOGRAPHIC),
+        "artist_without_quotes": artist.translate(_WITHOUT_QUOTES),
+        "limit": limit,
+    }).fetchall()
 
 
 def get_releases(mbids):
