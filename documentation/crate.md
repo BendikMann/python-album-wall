@@ -52,7 +52,7 @@ Both need a login. Hanging and taking back use `/api/favorites/`.
 
 ## Where records come from
 
-1. With a local MusicBrainz database, `album_index.py` keeps a small index of albums with two or more releases in `album_index.sqlite3`. It answers in milliseconds, also for common and unfinished words. It is made in the background when someone opens the crate, and again when it is a week old. The file can be deleted at any time.
+1. With a local MusicBrainz database, `album_index.py` keeps a small index of albums with two or more releases in `album_index.sqlite3`, with all that a search result shows. It answers in milliseconds, also for common and unfinished words. It is made in the background when someone opens the crate, and again when it is a week old. The file can be deleted at any time.
 2. If the index finds fewer than five albums, and the person pauses or presses Enter, the local database is searched for the rest.
 3. If there is still nothing, the index is searched for words that are written almost the same, such as "zepplon". The answer then has `guessed: true`.
-4. If that finds nothing either, or without a local database, the MusicBrainz website is asked. It allows one request per second.
+4. If that finds nothing either, or without a local database, the MusicBrainz website is asked. It allows one request per second. When the local database has already answered that there is nothing, the website gets one try of two seconds.

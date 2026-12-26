@@ -10,7 +10,10 @@ import music_brainz_integration
 
 
 def known(title, artist, releases):
-    return {"gid": str(uuid4()), "title": title, "artist": artist, "album": True, "release_count": releases}
+    return {
+        "release_group_id": str(uuid4()), "mbid": str(uuid4()), "title": title, "artist": artist, "album": True,
+        "release_count": releases, "kinds": ["Album", "Live"], "date_year": 1997, "date_month": 5, "date_day": None,
+    }
 
 
 ALBUMS = [
@@ -73,8 +76,7 @@ class AlbumIndexTests(SimpleTestCase):
         self.assertEqual(album_index.count(["death"]), 2)
         self.assertEqual(album_index.count(["le"]), 1)
         self.assertEqual(album_index.count(["zebra"]), 0)
-        with patch("music_brainz_integration.ENOUGH", 1), \
-                patch("music_brainz_integration.musicbrainz_mirror.get_albums", self._get_albums):
+        with patch("music_brainz_integration.ENOUGH", 1):
             found = music_brainz_integration.search_albums("death", limit=1)
         self.assertEqual((len(found.albums), found.total), (1, 2))
 
@@ -84,27 +86,19 @@ class AlbumIndexTests(SimpleTestCase):
 
         self.assertEqual(self._titles("computer"), ["OK Computer"])
 
-    @staticmethod
-    def _get_albums(ids):
-        return [
-            album | {"release_group_id": album["gid"], "mbid": "release", "kinds": ["Album"], "exact": False,
-                     "date_year": 1997, "date_month": None, "date_day": None}
-            for album in ALBUMS if album["gid"] in ids
-        ]
-
     def test_typing_shows_what_the_index_has(self):
         self._build()
-        with patch("music_brainz_integration.musicbrainz_mirror.get_albums", self._get_albums):
-            albums, finished, *_ = music_brainz_integration.search_albums("ok computer by radioh", typing=True)
+        albums, finished, *_ = music_brainz_integration.search_albums("ok computer by radioh", typing=True)
 
         self.assertEqual([album["title"] for album in albums], ["OK Computer"])
+        self.assertEqual((albums[0]["date"], albums[0]["kinds"]), ("1997-05", ["Album", "Live"]))
+        self.assertEqual(albums[0]["mbid"], ALBUMS[1]["mbid"])
         self.assertFalse(finished)
 
     @patch("music_brainz_integration.musicbrainz_mirror.search_albums", return_value=[[], []])
     def test_misspellings_are_only_guessed_when_nothing_has_the_words(self, search):
         self._build()
-        with patch("music_brainz_integration.musicbrainz_mirror.get_albums", self._get_albums):
-            found = music_brainz_integration.search_albums("led zepplon")
+        found = music_brainz_integration.search_albums("led zepplon")
 
         search.assert_called_once()
         self.assertEqual([album["title"] for album in found.albums], ["Led Zeppelin IV"])

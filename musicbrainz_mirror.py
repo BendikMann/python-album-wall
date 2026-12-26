@@ -75,29 +75,41 @@ WITH hits AS (
 )
 """ + ALBUMS
 
-BY_ID = """
-WITH top AS (
-    SELECT release_group.id, release_group.gid, release_group.name, artist_credit.name AS artist, false AS exact,
-           coalesce(release_group.type = 1, false) AS album, release_group_primary_type.name::text AS primary_kind,
-           release_group_meta.release_count, release_group_meta.first_release_date_year AS date_year,
-           release_group_meta.first_release_date_month AS date_month, release_group_meta.first_release_date_day AS date_day
-      FROM release_group
-      JOIN artist_credit ON artist_credit.id = release_group.artist_credit
-      JOIN release_group_meta ON release_group_meta.id = release_group.id
-      LEFT JOIN release_group_primary_type ON release_group_primary_type.id = release_group.type
-     WHERE release_group.gid = ANY(%(ids)s::uuid[])
-)
-""" + ALBUMS
-
 # For album_index. Most albums with a single release are only known to the people who made them.
+# The release and the date are chosen like in ALBUMS, but for all albums in one go.
 KNOWN_ALBUMS = """
-SELECT release_group.gid::text AS gid, release_group.name AS title, artist_credit.name AS artist,
-       coalesce(release_group.type = 1, false) AS album, release_group_meta.release_count
-  FROM release_group_meta
-  JOIN release_group ON release_group.id = release_group_meta.id
+WITH first AS (
+    SELECT DISTINCT ON (release.release_group) release.release_group, release.gid,
+           release_event.date_year, release_event.date_month, release_event.date_day
+      FROM release
+      JOIN release_event ON release_event.release = release.id
+      JOIN release_group_meta ON release_group_meta.id = release.release_group
+     WHERE release_group_meta.release_count >= 2 AND release_event.date_year IS NOT NULL
+     ORDER BY release.release_group, coalesce(release.status = 1, false) DESC, release_event.date_year,
+              release_event.date_month NULLS LAST, release_event.date_day NULLS LAST, release.id
+), secondary AS (
+    SELECT link.release_group, array_agg(kind.name::text ORDER BY kind.id) AS kinds
+      FROM release_group_secondary_type_join AS link
+      JOIN release_group_secondary_type AS kind ON kind.id = link.secondary_type
+     GROUP BY link.release_group
+)
+SELECT release_group.gid::text AS release_group_id, first.gid::text AS mbid,
+       release_group.name AS title, artist_credit.name AS artist,
+       coalesce(release_group.type = 1, false) AS album, meta.release_count,
+       array_remove(release_group_primary_type.name::text || coalesce(secondary.kinds, ARRAY[]::text[]), NULL) AS kinds,
+       coalesce(meta.first_release_date_year, first.date_year) AS date_year,
+       CASE WHEN meta.first_release_date_year IS NULL
+            THEN first.date_month ELSE meta.first_release_date_month END AS date_month,
+       CASE WHEN meta.first_release_date_year IS NULL
+            THEN first.date_day ELSE meta.first_release_date_day END AS date_day
+  FROM first
+  JOIN release_group ON release_group.id = first.release_group
+  JOIN release_group_meta AS meta ON meta.id = release_group.id
   JOIN artist_credit ON artist_credit.id = release_group.artist_credit
- WHERE release_group_meta.release_count >= 2 AND release_group.type IS DISTINCT FROM 2 -- singles
- ORDER BY release_group_meta.release_count DESC, release_group.id
+  LEFT JOIN release_group_primary_type ON release_group_primary_type.id = release_group.type
+  LEFT JOIN secondary ON secondary.release_group = release_group.id
+ WHERE release_group.type IS DISTINCT FROM 2 -- singles
+ ORDER BY meta.release_count DESC, release_group.id
 """
 
 # Releases that were merged into another one keep their old id in release_gid_redirect.
@@ -163,16 +175,10 @@ def search_albums(searches, limit, guesses=(), ticket=None):
         return results
 
 
-def get_albums(ids):
-    """Returns the rows of these release groups, like search_albums does."""
-    with _connect() as connection:
-        return connection.execute(BY_ID, {"ids": list(ids), "limit": len(ids)}).fetchall()
-
-
 def known_albums():
     """Yields lists of albums, the best known first."""
     with _connect() as connection:
-        connection.execute("SELECT set_config('statement_timeout', '900000', false)")
+        connection.execute("SELECT set_config('statement_timeout', '900000', false), set_config('work_mem', '128MB', false)")
         with connection.transaction(), connection.cursor("known_albums") as cursor:
             cursor.execute(KNOWN_ALBUMS)
             while rows := cursor.fetchmany(20000):
