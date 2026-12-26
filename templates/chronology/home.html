@@ -6,13 +6,13 @@
   <meta name="description" content="Hang your favorite album of every year on a wall that other people can visit.">
   <link rel="stylesheet" href="{% static "wall/wall.css" %}">
   <link rel="stylesheet" href="{% static "site/site.css" %}">
-  <script type="module" src="{% static "wall/wall.js" %}"></script>
 </head>
 <body class="home" data-room="">
 {% include "_room.html" %}
 {# The sample wall, built by frontend/src/main.ts. Until it's ready, and without 3D, there is a picture of it. #}
 <main id="wall" data-join="{% url "signup" %}">
   <p id="notice"></p>
+  <button id="start" type="button" hidden>Look around in 3D</button>
   <section id="welcome" class="note">
     <p class="name">Album Wall</p>
     <h1>One favorite album for every year.</h1>
@@ -25,5 +25,27 @@
     <p>Anyone with your link can visit, and it looks good on a TV.</p>
   </section>
 </main>
+<script>
+{
+  // The buttons on the note come first. On phones the 3D wall keeps the page busy, so it only loads when asked for.
+  const hang = () => {
+    const script = document.createElement("script");
+    script.type = "module";
+    script.src = "{% static "wall/wall.js" %}";
+    script.onerror = () => document.body.classList.add("failed");
+    document.body.append(script);
+  };
+  if (matchMedia("(pointer: coarse), (max-aspect-ratio: 1/1)").matches) {
+    const start = document.getElementById("start");
+    start.hidden = false;
+    start.onclick = () => {
+      start.disabled = true;
+      start.textContent = "Hanging the records…";
+      document.body.classList.add("entered");
+      requestAnimationFrame(() => setTimeout(hang)); // after the button has changed
+    };
+  } else addEventListener("load", hang);
+}
+</script>
 </body>
 </html>

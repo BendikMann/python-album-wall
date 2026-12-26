@@ -10,6 +10,7 @@ const LEDGE = -1.85;
  */
 export class Welcome implements Extension {
   private spot = new THREE.Group();
+  private transform = "";
   private upright = matchMedia("(max-aspect-ratio: 1/1)");
 
   constructor(private wall: AlbumWall, private note: HTMLElement) {}
@@ -25,15 +26,16 @@ export class Welcome implements Extension {
 
   update() {
     const { note, wall } = this;
-    if (this.upright.matches) {
-      note.style.transform = "";
-      document.body.classList.remove("strayed");
-      return;
-    }
+    if (this.upright.matches) return this.put("", false);
     const { left, top, scale } = wall.onPage(this.spot.position.x + LEDGE + this.room / 2, 0.02);
     // Its own place on the page is where the wall opens. From there it moves along with the wall.
     const x = left - (note.offsetLeft + note.offsetWidth / 2), y = top - (note.offsetTop + note.offsetHeight / 2);
-    note.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(4)})`;
-    document.body.classList.toggle("strayed", left - (note.offsetWidth / 2) * scale > innerWidth - 120);
+    this.put(`translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(4)})`, left - (note.offsetWidth / 2) * scale > innerWidth - 120);
+  }
+
+  /** Touches the page only when something changed, because changes on every frame can get in the way of a tap. */
+  private put(transform: string, strayed: boolean) {
+    if (transform !== this.transform) this.note.style.transform = this.transform = transform;
+    if (strayed !== document.body.classList.contains("strayed")) document.body.classList.toggle("strayed", strayed);
   }
 }
