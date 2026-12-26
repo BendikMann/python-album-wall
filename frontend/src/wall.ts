@@ -2,8 +2,9 @@ import * as THREE from "three";
 import type { Album, Stack, Wall } from "./data";
 import { reflections, room } from "./light";
 import { clamp } from "./noise";
+import { finish, frame, type PictureOptions } from "./picture";
 import { disposeRoom, ownerSign, styles, type Layout, type RoomStyle } from "./rooms";
-import { setAnisotropy, Sleeve } from "./sleeve";
+import { asTexture, setAnisotropy, Sleeve } from "./sleeve";
 
 export type Mode = "wall" | "display" | "still";
 export interface Held { album: Album; place: number; count: number; next?: Album; open: boolean; pulled: boolean }
@@ -66,6 +67,8 @@ export class AlbumWall {
   private ray = new THREE.Raycaster();
   private calm = matchMedia("(prefers-reduced-motion: reduce)");
   private frame = 0;
+  /** When something last changed that takes a moment to settle. */
+  private stirred = 0;
 
   constructor(private canvas: HTMLCanvasElement, private data: Wall, private on: WallEvents) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -113,6 +116,7 @@ export class AlbumWall {
 
   /** Leaves this wall for another one: the lights go down, and come up over there. */
   async show(data: Wall, styleId: string) {
+    this.stir();
     this.putBack();
     this.setMode(this.mode);
     this.visit++;
@@ -143,12 +147,14 @@ export class AlbumWall {
       sleeve.root.position.copy(sleeve.goal.position).add(new THREE.Vector3(0, 0.22, 0.5));
       sleeve.root.quaternion.copy(sleeve.goal.quaternion);
       sleeve.root.visible = true;
+      this.stir();
       await new Promise((r) => setTimeout(r));
     }
   }
 
   get styleId() { return (this.pendingStyle ?? this.style).id; }
   setStyle(id: string) {
+    this.stir();
     const next = styles.find((s) => s.id === id);
     if (next && next !== this.style) this.pendingStyle = next; // the lights go down first
     else this.pendingStyle = null;
@@ -162,25 +168,20 @@ export class AlbumWall {
       const album = fresh.get(sleeve.album.id), before = sleeve.album.art.front?.small;
       if (!album || sleeve.inHand) continue;
       sleeve.album = album;
-      if (album.art.front?.small !== before) await sleeve.printFront(640);
+      if (album.art.front?.small === before) continue;
+      await sleeve.printFront(640);
+      this.stir();
     }
   }
 
   private arrange() {
     const portrait = this.camera.aspect < 1;
     const rows = Math.min(portrait ? this.style.portraitRows : this.style.landscapeRows, Math.max(1, this.stacks.length));
-    const columns = Math.ceil(this.stacks.length / rows);
-    const pitchY = this.style.id === "bar" ? 1.86 : 1.44;
-    const ledges = Array.from({ length: rows }, (_, r) => ((rows - 1) / 2 - r) * pitchY - 0.5);
-    this.stacks.forEach((s, i) => { s.x = Math.floor(i / rows) * PITCH; s.y = ledges[i % rows]; });
-    this.layout = { columns, pitch: PITCH, ledges, left: 0, right: Math.max(0, columns - 1) * PITCH, places: this.stacks.map(({ year, x, y }) => ({ year, x, y })) };
+    this.layout = this.place(this.stacks, rows);
 
     if (this.roomGroup) { this.scene.remove(this.roomGroup); disposeRoom(this.roomGroup); }
     this.roomGroup = this.style.build(this.layout);
-    const { username, is_you } = this.data.owner, years = this.stacks.map((s) => s.year);
-    const span = years.length > 1 ? `${years[0]} to ${years[years.length - 1]}` : years.length ? String(years[0]) : "Waiting for the first record";
-    const name = username === "Sample" ? "Sample" : is_you ? "Your" : `${username}’s`;
-    this.roomGroup.add(ownerSign(this.style, [name, "records", span], this.layout.right + PITCH * 1.22, 0.1));
+    this.roomGroup.add(this.sign(this.layout, this.data.owner.is_you));
     this.scene.add(this.roomGroup);
     this.placeExtension();
 
@@ -193,6 +194,23 @@ export class AlbumWall {
     this.renderer.toneMappingExposure = this.style.exposure;
     (this.dust.material as THREE.PointsMaterial).color.set(this.style.dust);
     for (const s of this.stacks) for (const sleeve of s.sleeves) this.wallPose(s, sleeve);
+  }
+
+  private get pitchY() { return this.style.id === "bar" ? 1.86 : 1.44; }
+
+  /** Gives stacks their places, column by column. */
+  private place(stacks: Stack3D[], rows: number): Layout {
+    const columns = Math.ceil(stacks.length / rows);
+    const ledges = Array.from({ length: rows }, (_, r) => ((rows - 1) / 2 - r) * this.pitchY - 0.5);
+    stacks.forEach((s, i) => { s.x = Math.floor(i / rows) * PITCH; s.y = ledges[i % rows]; });
+    return { columns, pitch: PITCH, ledges, left: 0, right: Math.max(0, columns - 1) * PITCH, places: stacks.map(({ year, x, y }) => ({ year, x, y })) };
+  }
+
+  private sign(layout: Layout, isYours: boolean) {
+    const { username } = this.data.owner, years = this.stacks.map((s) => s.year);
+    const span = years.length > 1 ? `${years[0]} to ${years[years.length - 1]}` : years.length ? String(years[0]) : "Waiting for the first record";
+    const name = username === "Sample" ? "Sample" : isYours ? "Your" : `${username}’s`;
+    return ownerSign(this.style, [name, "records", span], layout.right + PITCH * 1.22, 0.1);
   }
 
   /** Adds something else to the room. There is one place for it, past the owner's name. */
@@ -212,6 +230,7 @@ export class AlbumWall {
   }
 
   resize() {
+    this.stir();
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
     const wasPortrait = this.camera.aspect < 1, first = !this.roomGroup;
     this.renderer.setSize(w, h, false);
@@ -272,7 +291,16 @@ export class AlbumWall {
     s.pulled = !s.pulled;
     this.tell();
   }
+  /** Takes down one album, wherever it is in its stack. */
+  async open(id: number) {
+    const stack = this.stacks.findIndex((s) => s.sleeves.some((sleeve) => sleeve.album.id === id));
+    if (stack < 0) return;
+    this.lookAt(stack);
+    await new Promise((r) => setTimeout(r, 900));
+    if (this.mode === "wall" && !this.held) this.take(stack, this.stacks[stack]?.sleeves.findIndex((s) => s.album.id === id));
+  }
   setMode(mode: Mode) {
+    this.stir();
     this.putBack();
     this.mode = mode;
     this.hover = -1;
@@ -475,8 +503,7 @@ export class AlbumWall {
   // ---- Each frame -------------------------------------------------------------------------
 
   private wallDistance() {
-    const rows = this.layout.ledges.length, pitchY = this.style.id === "bar" ? 1.86 : 1.44;
-    const height = rows * pitchY + (this.style.id === "bar" ? 0.72 : 0.86) + (this.camera.aspect < 1 ? 0.45 : 0);
+    const height = this.layout.ledges.length * this.pitchY + (this.style.id === "bar" ? 0.72 : 0.86) + (this.camera.aspect < 1 ? 0.45 : 0);
     return height / 2 / TAN;
   }
   private wallDrift() { return (this.style.id === "bar" ? 0.2 : 0) - (this.camera.aspect < 1 ? 0.18 : 0); } // aim a little high, to show the lamps
@@ -543,7 +570,11 @@ export class AlbumWall {
     const turn = this.held ? 0 : clamp((this.scrollGoal - this.scroll) * -0.05, -0.12, 0.12) + this.look.x * 0.03 * sway;
     c.rotation.set(-this.look.y * 0.018 * sway, THREE.MathUtils.lerp(c.rotation.y, turn, ease), 0);
 
-    // The lamp that casts shadows follows the viewer, in steps so shadows don't shimmer.
+    this.aimLamp(c);
+  }
+
+  /** The lamp that casts shadows follows the viewer, in steps so shadows don't shimmer. */
+  private aimLamp(c: THREE.PerspectiveCamera) {
     const wide = Math.max(3, c.position.z * TAN * c.aspect) + 1.5, high = Math.max(2.6, c.position.z * TAN + 0.8);
     const s = this.key.shadow.camera, texel = (wide * 2) / 2048, snapped = Math.round(c.position.x / texel) * texel;
     s.left = -wide; s.right = wide; s.top = high; s.bottom = -high; s.near = 1; s.far = 26;
@@ -584,6 +615,8 @@ export class AlbumWall {
     const resting = !this.held && now - this.lastTouch > 4000 && Math.abs(this.scroll - this.scrollGoal) < 0.2;
     // A frame's time can be from before the wall was built, and time must not run backwards.
     const gap = Math.max(0, now - this.lastFrame);
+    // A still view costs nothing once everything hangs in its place.
+    if (this.mode === "still" && now - this.stirred > 5000) { this.lastFrame = now; return; }
     if (resting && gap < 30) return;
     this.lastFrame = now;
     this.advance(Math.min(0.05, gap / 1000));
@@ -645,6 +678,70 @@ export class AlbumWall {
     p.needsUpdate = true;
     this.dust.scale.set(9, 5, 1.8);
     this.dust.position.set(this.scroll - 4.5, -2.5, 0.4);
+  }
+
+  private stir() { this.stirred = performance.now(); }
+
+  // ---- Pictures ---------------------------------------------------------------------------
+
+  /** Renders the wall as an image of any size, hung again to fit its shape. */
+  async picture(width: number, height: number, options: PictureOptions = {}): Promise<Blob> {
+    this.putBack();
+    const waited = performance.now();
+    const busy = () => this.pendingStyle || this.arriving || this.stacks.some((s) => s.sleeves.some((sleeve) => sleeve.inHand));
+    while (busy() && performance.now() - waited < 4000) await new Promise((r) => setTimeout(r, 50));
+
+    const visit = this.visit;
+    const plan = frame(width / height, this.stacks.length, { ...options, pitch: PITCH, pitchY: this.pitchY, bar: this.style.id === "bar" });
+    const shown = this.stacks.slice(-plan.rows * plan.columns);
+    // Covers that will be larger than on the wall are printed again, sharper.
+    const size = Math.min(1200, Math.ceil(height / plan.height)), sharp = new Map<Sleeve, THREE.Texture>();
+    if (size > 640) for (const { sleeves } of shown) if (sleeves[0]) sharp.set(sleeves[0], asTexture(await sleeves[0].print(size)));
+    if (visit !== this.visit) { for (const t of sharp.values()) t.dispose(); throw new Error("The wall changed. Please try again."); }
+
+    // From here on nothing waits, so the page never shows the rearranged wall.
+    const { renderer, scene, canvas, layout, hover } = this, ratio = renderer.getPixelRatio();
+    const uniforms = Object.values(room).map((u) => [u, typeof u.value === "number" ? u.value : u.value.clone()] as const);
+    const places = this.stacks.map((s) => [s, s.x, s.y] as const);
+    const poses = this.stacks.flatMap((s) => s.sleeves).map((s) => [s.root, s.root.visible, s.root.position.clone(), s.root.quaternion.clone()] as const);
+    const away = [this.roomGroup, this.extensionRoot, this.dust].filter((o): o is THREE.Group => !!o && o.visible);
+    let blob: Promise<Blob>, set: THREE.Group | undefined;
+    try {
+      this.hover = -1;
+      for (const o of away) o.visible = false;
+      for (const [root] of poses) root.visible = false;
+      set = this.style.build((this.layout = this.place(shown, plan.rows)));
+      if (options.sign) set.add(this.sign(this.layout, false));
+      scene.add(set);
+      room.uDim.value = 1;
+      for (const s of shown) for (const sleeve of s.sleeves) {
+        this.wallPose(s, sleeve);
+        sleeve.root.position.copy(sleeve.goal.position);
+        sleeve.root.quaternion.copy(sleeve.goal.quaternion);
+        sleeve.root.visible = true;
+      }
+      for (const [sleeve, map] of sharp) sharp.set(sleeve, sleeve.swapFront(map)!);
+      const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.1, 80);
+      camera.position.set((this.layout.left + this.layout.right) / 2 + plan.x, plan.y, plan.height / 2 / TAN);
+      this.aimLamp(camera);
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, height, false);
+      renderer.render(scene, camera);
+      blob = finish(canvas, width, height, this.style.id === "loft" ? 0.15 : 0.5);
+    } finally {
+      for (const [sleeve, map] of sharp) sleeve.swapFront(map)?.dispose();
+      for (const [u, value] of uniforms) (u as { value: unknown }).value = value;
+      for (const [s, x, y] of places) { s.x = x; s.y = y; }
+      for (const [root, visible, position, quaternion] of poses) { root.visible = visible; root.position.copy(position); root.quaternion.copy(quaternion); }
+      if (set) { scene.remove(set); disposeRoom(set); }
+      for (const o of away) o.visible = true;
+      this.layout = layout;
+      this.hover = hover;
+      renderer.setPixelRatio(ratio);
+      this.resize();
+      this.advance(0);
+    }
+    return blob;
   }
 
   /** Stops the clock, so tests can step it with advance(). */

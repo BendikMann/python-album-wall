@@ -33,6 +33,13 @@ rows it has, its colors and light, and builds its wall and ledges from the layou
 **Backgrounds.** The address picks a setting and a view: `#bar-display` walks along the wall and takes
 records down, and `#cabin-still` stays put. Both hide every control.
 
+`/tv/<username>/` opens the display for good: clicks and Escape don't end it, and it waits for the server when that
+is off. Every display looks for new favorites every 5 minutes. A still view stops drawing once nothing moves.
+
+**Pictures.** `wall.picture(width, height)` renders the wall as a JPEG of any size, for wallpapers and link previews.
+`picture.ts` chooses the rows and columns that fit the shape. New settings work without changes. The Share panel is
+in `share.ts`.
+
 **Adding albums.** `data-crate` on `<main>` is the address of a script that exports `openCrate({ wall })`. With it,
 owners get an "Add a record" button. Without it, the button goes to the page named by `data-add`. `wall` has `data()`, `slot(year)`, `add(album)` and `remove(id)`.
 

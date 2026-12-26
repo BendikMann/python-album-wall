@@ -95,6 +95,11 @@ FAVORITE_UNDO_MINUTES = 10
 # Details and scans of new albums load while people keep using the site. Tests wait for them.
 LOAD_ALBUMS_IN_BACKGROUND = 'test' not in sys.argv[1:2]
 
+# Pictures of walls for link previews are drawn by a Chrome or Edge on this computer, see chronology/previews.py.
+DRAW_PREVIEWS = 'test' not in sys.argv[1:2]
+WALL_BROWSER = os.environ.get('WALL_BROWSER', '')  # Only needed when it isn't found by itself.
+LOCAL_ADDRESS = os.environ.get('LOCAL_ADDRESS', '')  # Set by manage.py serve_public.
+
 
 # Application definition
 

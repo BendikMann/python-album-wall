@@ -1,0 +1,15 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ wall_owner.username }}</title>
+  <link rel="stylesheet" href="{% static "wall/wall.css" %}">
+  <script type="module" src="{% static "wall/wall.js" %}"></script>
+</head>
+<body>
+{# Only for previews.py: draws the wall once and sends the picture to data-picture. #}
+<main id="wall" data-src="{% url "wall-api" wall_owner.username %}" data-picture="{{ request.path }}">
+  <p id="notice">Hanging the records</p>
+</main>
+</body>
+</html>

@@ -3,6 +3,7 @@ import { loadWall, saveSetting, type Album, type Wall } from "./data";
 import { loadFonts } from "./fonts";
 import { markup } from "./page";
 import { styles } from "./rooms";
+import { sharing } from "./share";
 import { AlbumWall, type Held, type Mode } from "./wall";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -11,7 +12,10 @@ page.dataset.mode = "wall";
 host.insertAdjacentHTML("beforeend", markup);
 
 /** Addresses the server gives the page. Without them, the sample collection is shown. */
-const { src, crate, add } = host.dataset;
+const { src, crate, add, picture } = host.dataset;
+/** On a TV page the wall is always on display, and a stray click doesn't end it. */
+const alwaysOn = "tv" in host.dataset;
+if (alwaysOn) page.dataset.tv = "";
 
 const date = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", year: "numeric" });
 const day = (iso: string) => date.format(new Date(iso));
@@ -21,7 +25,7 @@ function fromAddress(): { style?: string; mode: Mode } {
   const words = location.hash.slice(1).split("-");
   return {
     style: words.find((w) => styles.some((s) => s.id === w)),
-    mode: words.includes("still") ? "still" : words.includes("display") ? "display" : "wall",
+    mode: words.includes("still") ? "still" : alwaysOn || words.includes("display") ? "display" : "wall",
   };
 }
 
@@ -31,18 +35,27 @@ function remembered(): string | null {
 
 async function start() {
   let data: Wall;
-  try {
-    [data] = await Promise.all([loadWall(src), loadFonts()]);
-  } catch (error) {
-    return say(error instanceof Error ? error.message : "The wall could not be loaded.");
+  for (;;) {
+    try {
+      [data] = await Promise.all([loadWall(src), loadFonts()]);
+      break;
+    } catch (error) {
+      say(error instanceof Error ? error.message : "The wall could not be loaded.");
+      // A TV may be on before the network or the server is, and nobody is there to try again.
+      if (!alwaysOn) return;
+      await new Promise((r) => setTimeout(r, 30_000));
+    }
   }
+  page.classList.remove("failed");
 
   let wall: AlbumWall;
   try {
-    wall = new AlbumWall($<HTMLCanvasElement>("view"), data, { held: showHeld, exitDisplay: () => display("wall"), changed: () => listStacks() });
+    wall = new AlbumWall($<HTMLCanvasElement>("view"), data, { held: showHeld, exitDisplay: () => { if (!alwaysOn) display("wall"); }, changed: () => listStacks() });
   } catch {
     return say("This wall is drawn in 3D, and this browser has WebGL turned off or doesn't support it.");
   }
+
+  if (picture) return sendPicture(wall, picture);
 
   // The same stacks as buttons, for keyboards and screen readers.
   const list = $("stacks");
@@ -88,6 +101,8 @@ async function start() {
     const from = holding;
     holding = held;
     page.classList.toggle("holding", !!held);
+    // The address may name a record. It no longer does once that one is put back.
+    if (!held && from && location.search) history.replaceState(history.state, "", location.pathname + location.hash);
     if (!held) {
       if (from && page.dataset.mode === "wall" && $("hand").contains(document.activeElement))
         (list.children[data.stacks.findIndex((s) => s.albums.includes(from.album))]?.firstChild as HTMLElement)?.focus();
@@ -113,6 +128,9 @@ async function start() {
     $("back").textContent = wall.steppedBack ? "Step closer" : "Step back";
   };
   let awake: { release(): Promise<void> } | null = null;
+  const stayAwake = async () => { awake = (await navigator.wakeLock?.request("screen").catch(() => null)) ?? null; };
+  // Browsers let the screen sleep again after the page was hidden.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && page.dataset.mode !== "wall") stayAwake(); });
   async function display(mode: Mode) {
     page.dataset.mode = mode;
     wall.setMode(mode);
@@ -123,7 +141,7 @@ async function start() {
       awake = null;
     } else {
       document.documentElement.requestFullscreen?.().catch(() => {});
-      awake = (await navigator.wakeLock?.request("screen").catch(() => null)) ?? null;
+      await stayAwake();
     }
   }
 
@@ -148,17 +166,23 @@ async function start() {
     });
   });
   click("show", () => display("display"));
+  const share = sharing(wall, !!src);
+  click("share-wall", () => share());
+  click("share-record", () => share(holding?.album));
+  const enter = $<HTMLAnchorElement>("enter");
+  enter.href = `/users/${encodeURIComponent(data.owner.username)}/`;
+  click("fill", () => document.documentElement.requestFullscreen?.().catch(() => {}));
 
   addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (page.dataset.mode !== "wall") { if (e.key === "Escape") display("wall"); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+    if (page.dataset.mode !== "wall") { if (e.key === "Escape" && !alwaysOn) display("wall"); return; }
     const keys: Record<string, () => void> = holding
       ? { Escape: () => wall.putBack(), ArrowRight: () => wall.flip(1), ArrowDown: () => wall.flip(1), ArrowLeft: () => wall.flip(-1), ArrowUp: () => wall.flip(-1), t: () => wall.turnOver(), o: () => wall.toggleOpen(), r: () => wall.toggleRecord() }
       : { ArrowRight: () => wall.walk(1), ArrowLeft: () => wall.walk(-1), Home: () => wall.walk(-99), End: () => wall.walk(99) };
     if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
   });
   document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement && page.dataset.mode !== "wall") display("wall");
+    if (!document.fullscreenElement && page.dataset.mode !== "wall" && !alwaysOn) display("wall");
   });
 
   // The controls step out of the way when nobody is using them.
@@ -199,6 +223,9 @@ async function start() {
   Object.assign(window, { albumWall: wall, visitWall: visit });
   await hung;
   page.classList.add("hung");
+  const record = Number(new URLSearchParams(location.search).get("record"));
+  if (record && asked.mode === "wall") wall.open(record);
+  if (src) keepUp(wall, asked.style, paint);
   await latecomers(wall);
 }
 
@@ -211,6 +238,34 @@ async function latecomers(wall: AlbumWall) {
     const next = await loadWall(`/api/walls/${encodeURIComponent(username)}/`).catch(() => null);
     if (next && wall.contents.owner.username === username) await wall.refresh(next);
   }
+}
+
+/** On display, new favorites appear on the wall by themselves. */
+function keepUp(wall: AlbumWall, askedStyle: string | undefined, paint: (style: string) => void) {
+  const contents = (w: Wall) => JSON.stringify([w.setting, w.stacks.map((s) => s.albums.map((a) => a.id))]);
+  const opened = Date.now();
+  setInterval(async () => {
+    if (page.dataset.mode === "wall") return;
+    const { username } = wall.contents.owner;
+    const next = await loadWall(`/api/walls/${encodeURIComponent(username)}/`).catch(() => null);
+    if (!next || page.dataset.mode === "wall" || wall.contents.owner.username !== username) return;
+    // Once a day the page starts fresh, which also brings in new versions of the site.
+    if (alwaysOn && Date.now() - opened > 24 * 60 * 60_000) return location.reload();
+    if (contents(next) === contents(wall.contents)) return wall.refresh(next);
+    const style = askedStyle ?? (styles.some((s) => s.id === next.setting) ? next.setting! : styles[0].id);
+    paint(style);
+    await wall.show(next, style);
+  }, 5 * 60_000);
+}
+
+/** The server opens this page by itself, to get the picture that link previews show. */
+async function sendPicture(wall: AlbumWall, address: string) {
+  const { setting } = wall.contents, style = styles.some((s) => s.id === setting) ? setting! : styles[0].id;
+  page.dataset.style = style;
+  const hung = wall.start(style);
+  wall.pause();
+  await hung;
+  await fetch(address, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: await wall.picture(1200, 630, { sign: true }) });
 }
 
 function say(text: string) {

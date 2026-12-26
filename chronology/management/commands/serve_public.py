@@ -11,6 +11,8 @@ from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from waitress.server import create_server
 
+from chronology import previews
+
 
 class Command(BaseCommand):
     help = "Runs the public site: the web server, and the Cloudflare Tunnel that leads to it."
@@ -31,9 +33,12 @@ class Command(BaseCommand):
         if problems:
             raise CommandError("Fix the settings above in .env first. .env.example explains them.")
         self.stdout.write("The settings are complete.")
+        if not previews.find_browser():
+            self.stdout.write("Chrome or Edge was not found, so links to walls show a simple collage. See WALL_BROWSER.")
         if options["check"]:
             return
 
+        settings.LOCAL_ADDRESS = f"http://127.0.0.1:{options['port']}"
         call_command("migrate", interactive=False)
         call_command("collectstatic", interactive=False, verbosity=0)
         # Loaded here because it lists the static files when it starts.

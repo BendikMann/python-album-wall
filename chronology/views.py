@@ -14,6 +14,7 @@ from django.views.generic import TemplateView
 from musicbrainzngs import WebServiceError
 
 import music_brainz_integration
+from chronology import previews
 from chronology.favorites import UndatedAlbumError, add_favorite, get_history_context, get_wall_context
 from music_brainz_integration import search_album_titles
 
@@ -104,6 +105,7 @@ class UserView(TemplateView):
         wall_owner = get_wall_owner(self.kwargs["username"])
         context["wall_owner"] = wall_owner
         context.update(get_wall_context(wall_owner))
+        context["link"] = previews.link_details(self.request, wall_owner, context["stacks"])
         return context
 
 
