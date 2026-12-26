@@ -5,7 +5,7 @@ import type { Album } from "./data";
 import { lit } from "./light";
 import { blend, clamp, hash, rng } from "./noise";
 import { print, printStrips } from "./printing";
-import { white } from "./surfaces";
+import { atOnce, keepSlowly, settle, stepwise, white } from "./surfaces";
 
 /** One album as an object: cover, fold, paper sleeves and records. Sizes are in sleeves (1 = 12 inches). */
 
@@ -75,6 +75,30 @@ async function uploadStrips(prints: Sheet[] | ImageBitmap[], size: number) {
   return whole;
 }
 
+/** The same for a picture that things use already. `pause` waits for the next frame. */
+export async function uploadSlowly(texture: THREE.Texture, pause: () => Promise<unknown>) {
+  const { image } = texture as THREE.CanvasTexture, { source } = texture, TALL = 256;
+  if (!renderer || (renderer.properties.get(texture) as { __version?: number }).__version === texture.version) return;
+  await pause();
+  if (!(image instanceof HTMLCanvasElement) || image.height <= TALL) return renderer.initTexture(texture);
+  const mipmaps = texture.generateMipmaps;
+  source.dataReady = false; // only makes room for it, and for its smaller versions
+  renderer.initTexture(texture);
+  for (let y = 0; y < image.height; y += TALL) {
+    await pause();
+    const canvas = document.createElement("canvas"), strip = new THREE.CanvasTexture(canvas);
+    canvas.width = image.width; canvas.height = Math.min(TALL, image.height - y);
+    canvas.getContext("2d", { willReadFrequently: true })!.drawImage(image, 0, -y);
+    strip.colorSpace = texture.colorSpace;
+    strip.generateMipmaps = false;
+    texture.generateMipmaps = mipmaps && y + TALL >= image.height;
+    renderer.copyTextureToTexture(strip, texture, null, new THREE.Vector2(0, texture.flipY ? image.height - y - canvas.height : y));
+    strip.dispose();
+  }
+  texture.generateMipmaps = mipmaps;
+  source.dataReady = true;
+}
+
 export function asTexture(canvas: Sheet | ImageBitmap) {
   const texture = new THREE.CanvasTexture(canvas as HTMLCanvasElement);
   if (typeof ImageBitmap !== "undefined" && canvas instanceof ImageBitmap) {
@@ -86,21 +110,21 @@ export function asTexture(canvas: Sheet | ImageBitmap) {
   return texture;
 }
 
-let grooveMap: THREE.CanvasTexture | undefined;
-function grooves() {
-  if (grooveMap) return grooveMap;
+const grooves = () => keepSlowly("grooves", function* () {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1024;
-  const g = canvas.getContext("2d")!, random = rng(12);
+  const g = stepwise(canvas), random = rng(12);
   g.fillStyle = "#808080"; g.fillRect(0, 0, 1024, 1024);
-  for (let r = 180; r < 506; r += 1.6) {
+  for (let r = 180, n = 1; r < 506; r += 1.6, n++) {
     const v = 95 + random() * 75;
     g.strokeStyle = `rgb(${v},${v},${v})`; g.lineWidth = 1;
     g.beginPath(); g.arc(512, 512, r, 0, 7); g.stroke();
+    if (n % 12 === 0) { settle(g); yield; }
   }
   for (const r of [184, 262, 331, 398, 452]) { g.strokeStyle = "#c8c8c8"; g.lineWidth = 4; g.beginPath(); g.arc(512, 512, r, 0, 7); g.stroke(); }
-  return (grooveMap = new THREE.CanvasTexture(canvas));
-}
+  settle(g);
+  return new THREE.CanvasTexture(canvas);
+});
 
 let sheenMap: THREE.CanvasTexture | undefined;
 function sheen() {
@@ -119,14 +143,15 @@ function sheen() {
 
 const plain = (color: string, roughness: number) => lit(new THREE.MeshStandardMaterial({ map: white(), color, roughness }), "sleeve");
 const plastic = (color: string) =>
-  lit(new THREE.MeshStandardMaterial({ map: white(), color, roughness: 0.95, envMapIntensity: 0.15, bumpMap: grooves(), bumpScale: 0.3 }), "sleeve");
+  lit(new THREE.MeshStandardMaterial({ map: white(), color, roughness: 0.95, envMapIntensity: 0.15, bumpMap: atOnce(grooves()), bumpScale: 0.3 }), "sleeve");
 const shining = () => new THREE.MeshBasicMaterial({ map: sheen(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
 
 /** One of each thing that a held album is made of, so that everything is ready before the first one is taken down. */
-export function rehearsal() {
+export function* rehearsal() {
+  const map = yield* grooves();
   const group = new THREE.Group();
   for (const [shape, material] of [[labelShape, plain("#fff", 0.6)], [vinylShape, plastic("#151313")], [shineShape, shining()]] as const) group.add(new THREE.Mesh(shape, material));
-  return { group, textures: [grooves(), sheen(), white()] };
+  return { group, textures: [map, sheen(), white()] };
 }
 
 interface Record3D { root: THREE.Group; paper: THREE.Mesh; vinyl: THREE.Group; shine: THREE.Group; index: number }
@@ -341,6 +366,8 @@ export class Sleeve {
     detail.hinge.rotation.y = -this.fold * (Math.PI - 0.1);
     this.spin += dt * this.pull * 0.9;
     for (const r of detail.records) {
+      // Its thin edges can show through as dots, so a record that is all the way inside isn't drawn.
+      r.root.visible = this.pull > 0.0005;
       r.paper.position.x = clamp(this.pull * 1.5, 0, 1) * 0.36;
       r.vinyl.position.x = r.shine.position.x = this.pull * 0.86;
       r.vinyl.rotation.z = -this.spin;

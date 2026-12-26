@@ -1,35 +1,49 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { lit, type Part } from "./light";
 import { blend, clamp, fbm, noise, parseColor, rng } from "./noise";
 import { asTexture } from "./sleeve";
 
 /** What rooms are made of. Everything painted here is kept, so changing a wall doesn't paint its room again. */
 
+/** Something that is made in steps. A step can also hand out something to wait for, which is skipped when there is no time. */
+export type Steps<T> = Generator<void | (() => Promise<unknown>), T>;
+
 const kept = new Map<string, unknown>();
-function keep<T>(name: string, make: () => T): T {
-  if (!kept.has(name)) kept.set(name, make());
-  return kept.get(name) as T;
-}
-/** The same for something that takes a while: it is made in steps, and whoever needs it at once goes through all of them. */
-function* keepSlowly<T>(name: string, make: () => Generator<void, T>): Generator<void, T> {
+/** Makes something in steps, and only once. */
+export function* keepSlowly<T>(name: string, make: () => Steps<T>): Steps<T> {
   if (!kept.has(name)) { const made = yield* make(); if (!kept.has(name)) kept.set(name, made); }
   return kept.get(name) as T;
 }
-export function atOnce<T>(steps: Generator<void, T>): T {
+/** Goes through all steps now, for whoever can't wait. */
+export function atOnce<T>(steps: Steps<T>): T {
   for (;;) { const { done, value } = steps.next(); if (done) return value; }
 }
+/** Goes through the steps while nobody notices: `quiet` waits for the next good moment, or says that they are no longer needed. */
+export async function bitByBit<T>(steps: Steps<T>, quiet: () => Promise<boolean>): Promise<T | undefined> {
+  while (await quiet()) {
+    const until = performance.now() + 3;
+    do {
+      const { done, value } = steps.next();
+      if (done) return value;
+      if (value) { await value(); break; }
+    } while (performance.now() < until);
+  }
+}
+/** A canvas that is painted in steps. It is painted without the graphics card, which would have to stop for every step. */
+export const stepwise = (canvas: HTMLCanvasElement) => canvas.getContext("2d", { willReadFrequently: true })!;
+/** What is painted on a canvas often only waits in a list. This does the work now, rather than all of it at the end. */
+export const settle = (g: CanvasRenderingContext2D) => { g.getImageData(0, 0, 1, 1); };
 export type Maps = Pick<THREE.MeshStandardMaterialParameters, "map" | "bumpMap" | "normalMap">;
 
 /** Paints a color map and a height map together, pixel by pixel. */
-function* surface(w: number, h: number, at: (x: number, y: number) => [r: number, g: number, b: number, height: number]): Generator<void, Maps> {
+function* surface(w: number, h: number, at: (x: number, y: number) => [r: number, g: number, b: number, height: number]): Steps<Maps> {
   const make = () => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
   const color = make(), bump = make();
   const cg = color.getContext("2d")!, bg = bump.getContext("2d")!;
   const ci = cg.createImageData(w, h), bi = bg.createImageData(w, h);
   for (let y = 0; y < h; y++) {
-    if (y % 24 === 23) yield;
+    if (y % 4 === 3) yield;
     for (let x = 0; x < w; x++) {
       const [r, g, b, z] = at(x, y), i = (y * w + x) * 4;
       ci.data[i] = r; ci.data[i + 1] = g; ci.data[i + 2] = b;
@@ -74,23 +88,25 @@ const TILE = 8;
  * Lays many real pieces, such as planks or tiles, side by side and photographs them once: one picture for their
  * color and one for their shape. The wall is then a single flat sheet that still catches the light like all of them.
  */
-function* photograph(renderer: THREE.WebGLRenderer, shape: THREE.BufferGeometry, faces: (Maps & { bumpScale: number })[], pieces: Piece[], gap: string): Generator<void, Maps> {
+function* photograph(renderer: THREE.WebGLRenderer, shape: THREE.BufferGeometry, faces: (Maps & { bumpScale: number })[], pieces: Piece[], gap: string): Steps<Maps> {
   const scene = new THREE.Scene(), camera = new THREE.OrthographicCamera(0, TILE, TILE, 0, -2, 2);
   scene.background = new THREE.Color(gap);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
   const all = pieces.flatMap((p, i) => [-TILE, 0, TILE].map((dx) => ({ ...p, x: p.x + dx, k: i % faces.length })));
   const color = faces.map((f) => new THREE.MeshBasicMaterial({ map: f.map }));
   const relief = faces.map((f) => new THREE.MeshNormalMaterial({ bumpMap: f.bumpMap, bumpScale: f.bumpScale }));
-  const meshes = faces.map((_, k) => {
+  const meshes: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>[] = [];
+  for (const k of faces.keys()) {
     const mine = all.filter((p) => p.k === k), mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material> = new THREE.InstancedMesh(shape, color[k], mine.length);
-    mine.forEach((p, i) => {
+    for (const [i, p] of mine.entries()) {
       mesh.setMatrixAt(i, m.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromEuler(e.set(...p.r)), one));
       mesh.setColorAt(i, new THREE.Color(p.tint));
-    });
+      if (i % 50 === 49) yield;
+    }
     mesh.frustumCulled = false;
     scene.add(mesh);
-    return mesh;
-  });
+    meshes.push(mesh);
+  }
   const page = new THREE.Mesh(new THREE.PlaneGeometry(TILE, TILE), new THREE.MeshBasicMaterial());
   page.position.set(TILE / 2, TILE / 2, 0);
   page.updateMatrixWorld();
@@ -112,13 +128,14 @@ function* photograph(renderer: THREE.WebGLRenderer, shape: THREE.BufferGeometry,
     return copy.texture;
   };
   yield;
+  for (const { map, bumpMap } of faces) for (const picture of [map, bumpMap]) if (picture) { renderer.initTexture(picture); yield; }
   const map = shoot(true);
   yield;
   meshes.forEach((mesh, k) => { mesh.material = relief[k]; mesh.instanceColor = null; });
   scene.background = new THREE.Color().setRGB(0.5, 0.5, 1, THREE.LinearSRGBColorSpace);
   const normalMap = shoot(false);
   for (const mesh of meshes) mesh.dispose();
-  for (const material of [...color, ...relief, page.material]) material.dispose();
+  // The materials are not disposed of: their shaders would go as well, and have to be made again for the next wall.
   page.geometry.dispose();
   shape.dispose();
   return { map, normalMap };
@@ -174,10 +191,13 @@ export const tiles = (renderer: THREE.WebGLRenderer) => keepSlowly("tiles", func
 });
 
 /** A picture painted once with a canvas, such as a rug. */
-export const painted = (name: string, w: number, h: number, paint: (g: CanvasRenderingContext2D, random: () => number) => void) => keep(name, () => {
-  const canvas = document.createElement("canvas");
+export const painted = (name: string, w: number, h: number, paint: (g: CanvasRenderingContext2D, random: () => number) => void) =>
+  atOnce(paintedSlowly(name, w, h, function* (g, random) { paint(g, random); }));
+/** The same for a picture that takes a while. */
+export const paintedSlowly = (name: string, w: number, h: number, paint: (g: CanvasRenderingContext2D, random: () => number) => Steps<void>) => keepSlowly(name, function* () {
+  const canvas = document.createElement("canvas"), g = stepwise(canvas);
   canvas.width = w; canvas.height = h;
-  paint(canvas.getContext("2d")!, rng(name.length * 7 + w));
+  for (const _ of paint(g, rng(name.length * 7 + w))) { settle(g); yield; }
   const map = asTexture(canvas);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   return map;
@@ -194,20 +214,16 @@ export interface Place { at?: Triple; turn?: Triple; size?: Triple }
 
 /** Builds things from many simple shapes, and joins all that share a material into one object, which is far quicker to draw. */
 export class Kit {
-  private shapes = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  private parts: { material: THREE.Material; shape: Shape; to: THREE.Matrix4 }[] = [];
   private within = new THREE.Matrix4();
 
-  add(material: THREE.Material, shape: THREE.BufferGeometry, { at = [0, 0, 0], turn = [0, 0, 0], size = [1, 1, 1] }: Place = {}) {
-    const flat = shape.index ? shape.toNonIndexed() : shape.clone();
-    shape.dispose();
-    for (const name of Object.keys(flat.attributes)) if (!["position", "normal", "uv"].includes(name)) flat.deleteAttribute(name);
-    flat.applyMatrix4(this.within.clone().multiply(matrix(at, turn, size)));
-    if (!this.shapes.has(material)) this.shapes.set(material, []);
-    this.shapes.get(material)!.push(flat);
+  /** A shape that takes a while to make can be a function, which is called when its turn comes. */
+  add(material: THREE.Material, shape: Shape, { at = [0, 0, 0], turn = [0, 0, 0], size = [1, 1, 1] }: Place = {}) {
+    this.parts.push({ material, shape, to: this.within.clone().multiply(matrix(at, turn, size)) });
     return this;
   }
   box(material: THREE.Material, w: number, h: number, d: number, place?: Place, round = 0.01) {
-    return this.add(material, round ? new RoundedBoxGeometry(w, h, d, 2, round) : new THREE.BoxGeometry(w, h, d), place);
+    return this.add(material, () => (round ? new RoundedBoxGeometry(w, h, d, 2, round) : new THREE.BoxGeometry(w, h, d)), place);
   }
   /** Adds a whole piece of furniture somewhere. */
   put(place: Place, build: (kit: Kit) => void) {
@@ -217,18 +233,46 @@ export class Kit {
     this.within = before;
     return this;
   }
-  done(cast = true) {
-    const group = new THREE.Group();
-    for (const [material, shapes] of this.shapes) {
-      const mesh = new THREE.Mesh(mergeGeometries(shapes)!, material);
-      for (const s of shapes) s.dispose();
+  *done(cast = true): Steps<THREE.Group> {
+    const group = new THREE.Group(), joined = new Map<THREE.Material, { shape: THREE.BufferGeometry; to: THREE.Matrix4 }[]>();
+    for (const { material, shape, to } of this.parts) {
+      if (!joined.has(material)) joined.set(material, []);
+      joined.get(material)!.push({ shape: typeof shape === "function" ? shape() : shape, to });
+      yield;
+    }
+    for (const [material, parts] of joined) {
+      const total = parts.reduce((n, { shape }) => n + corners(shape), 0), all = new THREE.BufferGeometry();
+      const position = new Float32Array(total * 3), normal = new Float32Array(total * 3), uv = new Float32Array(total * 2), v = new THREE.Vector3(), turned = new THREE.Matrix3();
+      all.boundingBox = new THREE.Box3();
+      let n = 0;
+      for (const { shape, to } of parts) {
+        const { position: p, normal: q, uv: t } = shape.attributes;
+        turned.getNormalMatrix(to);
+        for (let i = 0; i < corners(shape); i++, n++) {
+          const from = shape.index ? shape.index.getX(i) : i;
+          all.boundingBox.expandByPoint(v.fromBufferAttribute(p, from).applyMatrix4(to));
+          v.toArray(position, n * 3);
+          v.fromBufferAttribute(q, from).applyNormalMatrix(turned).toArray(normal, n * 3);
+          uv[n * 2] = t.getX(from); uv[n * 2 + 1] = t.getY(from);
+          if (n % 500 === 499) yield;
+        }
+        shape.dispose();
+      }
+      all.setAttribute("position", new THREE.BufferAttribute(position, 3));
+      all.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+      all.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+      all.boundingSphere = all.boundingBox.getBoundingSphere(new THREE.Sphere());
+      const mesh = new THREE.Mesh(all, material);
       mesh.castShadow = cast;
       mesh.receiveShadow = true;
       group.add(mesh);
+      yield;
     }
     return group;
   }
 }
+type Shape = THREE.BufferGeometry | (() => THREE.BufferGeometry);
+const corners = (shape: THREE.BufferGeometry) => shape.index?.count ?? shape.attributes.position.count;
 const matrix = (at: Triple = [0, 0, 0], turn: Triple = [0, 0, 0], size: Triple = [1, 1, 1]) =>
   new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn)), new THREE.Vector3(...size));
 
@@ -254,4 +298,14 @@ export function disposeRoom(group: THREE.Object3D) {
       m.dispose();
     }
   });
+}
+
+/** All pictures that a room shows. */
+export function texturesIn(group: THREE.Object3D) {
+  const found = new Set<THREE.Texture>();
+  group.traverse((o) => {
+    if (o instanceof THREE.Mesh) for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) for (const t of [m.map, m.bumpMap, m.normalMap]) if (t && !t.isRenderTargetTexture) found.add(t);
+    if (o.userData.glow) found.add(o.userData.glow);
+  });
+  return found;
 }

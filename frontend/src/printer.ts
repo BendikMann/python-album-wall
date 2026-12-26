@@ -1,9 +1,10 @@
 import { given, printPart, type Part } from "./art";
 import type { Album } from "./data";
+import { paintGlow, type Lights } from "./glow";
 
 /** Prints parts of albums away from the page, so that nothing on it has to wait. See printing.ts. */
 
-export type Order = { fonts: Record<string, string> } | { id: number; album: Album; part: Part; size: number; disc: number; flip: boolean; strips: number; pictures: [url: string, strips: ImageBitmap[]][] };
+export type Order = { fonts: Record<string, string> } | { id: number; lights: Lights } | { id: number; album: Album; part: Part; size: number; disc: number; flip: boolean; strips: number; pictures: [url: string, strips: ImageBitmap[]][] };
 export type Print = { id: number; bitmaps?: ImageBitmap[] };
 
 const desk = self as unknown as { fonts: FontFaceSet; postMessage(m: Print, moved?: Transferable[]): void };
@@ -19,6 +20,15 @@ function joined(strips: ImageBitmap[]) {
 addEventListener("message", ({ data }: MessageEvent<Order>) => {
   if ("fonts" in data) {
     fonts = Promise.allSettled(Object.entries(data.fonts).map(async ([name, url]) => { desk.fonts.add(await new FontFace(name, `url(${url})`).load()); }));
+    return;
+  }
+  if ("lights" in data) {
+    line = line.then(async () => {
+      try {
+        const { wall, halo } = paintGlow(data.lights), bitmaps = await Promise.all([wall, halo].map((c) => createImageBitmap(c, { imageOrientation: "flipY", premultiplyAlpha: "none" })));
+        desk.postMessage({ id: data.id, bitmaps }, bitmaps);
+      } catch { desk.postMessage({ id: data.id }); }
+    });
     return;
   }
   const { id, album, part, size, disc, flip, strips, pictures } = data;

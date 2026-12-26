@@ -4,9 +4,9 @@ import { reflections, room } from "./light";
 import { clamp } from "./noise";
 import { finish, frame } from "./picture";
 import { flicker } from "./neon";
-import { disposeRoom, styles, type Layout, type RoomStyle } from "./rooms";
-import { atOnce } from "./surfaces";
-import { asTexture, printFor, rehearsal, setCloseUp, Sleeve } from "./sleeve";
+import { disposeRoom, styles, texturesIn, type Layout, type RoomStyle } from "./rooms";
+import { atOnce, bitByBit, type Steps } from "./surfaces";
+import { asTexture, printFor, rehearsal, setCloseUp, Sleeve, uploadSlowly } from "./sleeve";
 
 export type Mode = "wall" | "display" | "still";
 export interface Held { album: Album; place: number; count: number; next?: Album; open: boolean; pulled: boolean }
@@ -33,6 +33,12 @@ interface Room { plan: string; group: THREE.Group; lights: [{ value: unknown }, 
 
 /** Only an edge is seen of the records behind the first one, so they are printed smaller. */
 const BEHIND = 320;
+const meshesIn = (group: THREE.Object3D) => { const all: THREE.Mesh[] = []; group.traverse((o) => { if (o instanceof THREE.Mesh) all.push(o); }); return all; };
+/** Waits until the next frame is drawn, so that a piece of work gets all the time there is until the one after it. */
+const breath = () => new Promise<void>((done) => {
+  const late = setTimeout(done, 50); // some pages have no frames, or very slow ones
+  requestAnimationFrame(() => { clearTimeout(late); setTimeout(done); });
+});
 /** Where something else may begin, past the newest stack. */
 const BESIDE = 1.1;
 const PITCH = 1.42, FOV = 34, TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
@@ -64,7 +70,11 @@ export class AlbumWall {
   private rooms = new Map<string, Room>();
   private mirrors = new Map<string, THREE.Texture>();
   private preparing = 0;
+  /** Getting the other rooms ready. A frame that comes late then shows less when there are more of them. */
+  private busy = false;
+  private rehearsing = false;
   private hanging = false;
+  private paused = false;
   private dust: THREE.Points;
   private scroll = 0;
   private scrollGoal = 0;
@@ -137,23 +147,62 @@ export class AlbumWall {
     return { id, year, sleeves, x: 0, y: 0 };
   }
 
-  /** Builds the room and hangs the sleeves, the ones in view first. */
-  async start(styleId: string) {
+  /** Builds the room and hangs the sleeves, the ones in view first. It says when there is something to see. */
+  async start(styleId: string, opened = () => {}) {
     this.style = styles.find((s) => s.id === styleId) ?? styles[0];
     if (this.welcoming) this.dim = 1; // it takes over from a picture, so the lights are already on
     this.resize();
+    // The lights only come up once the room is ready, so that they do so smoothly.
+    this.hanging = true;
+    await this.warm(this.rooms.get(this.style.id)!);
+    // The first picture has a record in it that nobody gets to see, because drawing the first one takes a while.
+    const one = this.stacks.find((s) => s.sleeves.length)?.sleeves[0].root;
+    if (one) {
+      await this.renderer.compileAsync(one, this.camera, this.scene).catch(() => {});
+      await this.learn();
+      one.visible = true;
+    }
+    const hung = this.hang();
+    this.advance(0);
+    if (one) one.visible = false;
+    await breath();
+    opened();
     this.lastFrame = performance.now();
-    this.frame = requestAnimationFrame(this.tick);
-    await this.hang();
-    await this.rehearse();
+    if (!this.paused) this.frame = requestAnimationFrame(this.tick);
+    await hung;
+    this.rehearsing = true;
+    const ready = this.rehearse().finally(() => { this.rehearsing = false; });
+    // A device that draws very slowly needs long for this. Then a record that the address asks for comes first.
+    await Promise.race([ready, new Promise((r) => setTimeout(r, 2500))]);
   }
 
   /** Gets everything ready that the first album in someone's hands will need. */
   private async rehearse() {
-    const { group, textures } = rehearsal();
-    await this.renderer.compileAsync(group, this.camera, this.scene).catch(() => {});
-    for (const program of this.renderer.info.programs ?? []) { await new Promise((r) => setTimeout(r)); program.getUniforms(); program.getAttributes(); }
-    for (const texture of textures) { await new Promise((r) => setTimeout(r, 30)); this.renderer.initTexture(texture); }
+    const made = (await bitByBit(rehearsal(), async () => { await breath(); return true; }))!;
+    for (const o of [...made.group.children]) { await breath(); await this.renderer.compileAsync(o, this.camera, this.scene).catch(() => {}); }
+    await this.learn();
+    for (const texture of made.textures) await uploadSlowly(texture, breath);
+  }
+
+  /** Asks each shader what it takes. The first time that is slow, so it is done for one at a time. */
+  private async learn() {
+    for (const program of this.renderer.info.programs ?? []) {
+      if (this.learned.has(program)) continue;
+      this.learned.add(program);
+      await breath();
+      program.getUniforms(); program.getAttributes();
+    }
+  }
+  private learned = new WeakSet<object>();
+
+  /** Gets the shaders and pictures of a room to the graphics card, one by one. */
+  private async warm(built: Room) {
+    await this.compile(built);
+    await this.learn();
+    for (const texture of texturesIn(built.group)) {
+      if (![...this.rooms.values()].includes(built)) return; // it was thrown away in the meantime
+      await uploadSlowly(texture, breath);
+    }
   }
 
   /** Leaves this wall for another one: the lights go down, and come up over there. */
@@ -183,18 +232,27 @@ export class AlbumWall {
     this.placeCamera(0);
     const order = this.stacks.flatMap((s) => s.sleeves.map((sleeve) => ({ s, sleeve })))
       .sort((a, b) => Math.abs(a.s.x - this.scroll) + a.sleeve.place * 1.5 - Math.abs(b.s.x - this.scroll) - b.sleeve.place * 1.5);
+    let unseen = 0;
     for (const { s, sleeve } of order) {
       await sleeve.printFront(sleeve.place ? BEHIND : 640);
       if (visit !== this.visit) return;
       this.wallPose(s, sleeve);
-      sleeve.root.position.copy(sleeve.goal.position).add(new THREE.Vector3(0, 0.22, 0.5));
+      const seen = this.near(s.x);
+      sleeve.root.position.copy(sleeve.goal.position);
+      if (seen) sleeve.root.position.add(new THREE.Vector3(0, 0.22, 0.5));
       sleeve.root.quaternion.copy(sleeve.goal.quaternion);
       sleeve.root.visible = true;
+      // Redrawing all shadows for every record that nobody sees arrive would slow down everything else.
+      if (!seen && ++unseen % 12 === 0) this.renderer.shadowMap.needsUpdate = true;
       this.stir();
-      await new Promise((r) => setTimeout(r));
+      await breath();
     }
+    this.renderer.shadowMap.needsUpdate = true;
     this.hanging = false;
   }
+
+  /** Whether a place on the wall is in view, or nearly. */
+  private near(x: number) { return this.steppedBack || this.back > 0.01 || Math.abs(x - this.scroll) < this.wallDistance() * TAN * this.camera.aspect + 1.2; }
 
   get styleId() { return (this.pendingStyle ?? this.style).id; }
   setStyle(id: string) {
@@ -251,7 +309,7 @@ export class AlbumWall {
   private furnish(style: RoomStyle, layout: Layout): Room {
     return atOnce(this.building(style, layout));
   }
-  private *building(style: RoomStyle, layout: Layout): Generator<void, Room> {
+  private *building(style: RoomStyle, layout: Layout): Steps<Room> {
     // It sets up its light in copies, so the room that is on show keeps its own.
     const uniforms: { value: unknown }[] = Object.values(room), steps = style.build(layout, this.renderer);
     let own = lighting().map(([, copy]) => copy);
@@ -266,7 +324,7 @@ export class AlbumWall {
         group.matrixWorldAutoUpdate = false;
         return { plan: JSON.stringify(layout), group, lights: uniforms.map((u, i) => [u, own[i]]) };
       }
-      yield;
+      yield group;
     }
   }
   private roomFor(style: RoomStyle, layout: Layout) {
@@ -282,33 +340,37 @@ export class AlbumWall {
 
   /** Gets the other rooms ready while nobody is doing anything, one small step at a time. */
   private async prepare() {
+    this.unseen = undefined;
     const turn = ++this.preparing;
     const quiet = async () => {
-      do await new Promise((r) => setTimeout(r, 40));
-      while (turn === this.preparing && (this.mode !== "wall" || document.hidden || this.hanging || this.held || this.drag || this.pendingStyle || this.arriving || this.restless
-        || this.dim < 0.98 || Math.abs(this.scroll - this.scrollGoal) > 0.01 || performance.now() - this.lastTouch < 700));
-      return turn === this.preparing;
+      await breath();
+      while (turn === this.preparing && (this.mode !== "wall" || document.hidden || this.hanging || this.rehearsing || this.held || this.drag || this.pendingStyle || this.arriving || this.restless
+        || this.dim < 0.98 || Math.abs(this.scroll - this.scrollGoal) > 0.01 || performance.now() - this.lastTouch < 700)) { this.busy = false; await new Promise((r) => setTimeout(r, 100)); }
+      if (turn !== this.preparing) return false;
+      return (this.busy = true);
     };
     for (const style of styles) {
       if (style === this.style || this.rooms.has(style.id)) continue;
       if (!(await quiet())) return;
       this.mirror(style);
-      const steps = this.building(style, this.plan(style, this.stacks));
-      let built: Room | void;
-      do {
-        if (!(await quiet())) return;
-        built = steps.next().value;
-      } while (!built);
+      const built = await bitByBit(this.building(style, this.plan(style, this.stacks)), quiet);
+      if (!built) return;
       this.rooms.set(style.id, built);
-      await this.compile(built);
-      for (const part of built.group.children) { if (!(await quiet())) return; this.glimpse(built, part); }
+      await this.warm(built);
+      for (const part of meshesIn(built.group)) { if (!(await quiet())) return; await this.glimpse(built, part); }
     }
+    this.busy = false;
   }
 
   /** Draws a part of a room once where nobody sees it, because the first time takes a graphics card the longest. */
-  private glimpse({ group, lights }: Room, part: THREE.Object3D) {
+  private glimpse(built: Room, part: THREE.Object3D) {
+    // It goes right before the next frame, which then covers it.
+    return new Promise<void>((done) => { this.unseen = () => { this.unseen = undefined; this.drawUnseen(built, part); done(); }; });
+  }
+  private unseen: (() => void) | undefined;
+  private drawUnseen({ group, lights }: Room, part: THREE.Object3D) {
     const now = this.roomGroup!, before = lighting(), { shadowMap } = this.renderer, shadows = shadowMap.needsUpdate;
-    const only = (part?: THREE.Object3D) => { for (const child of group.children) { child.visible = !part || child === part; child.traverse((o) => { o.frustumCulled = !part; }); } };
+    const parts = meshesIn(group), only = (part?: THREE.Object3D) => { for (const p of parts) { p.visible = !part || p === part; p.frustumCulled = !part; } };
     shadowMap.needsUpdate = false;
     this.scene.remove(now);
     this.scene.add(group);
@@ -320,7 +382,6 @@ export class AlbumWall {
     this.scene.remove(group);
     this.scene.add(now);
     shadowMap.needsUpdate = shadows;
-    this.renderer.render(this.scene, this.camera); // the page only ever shows this one
   }
 
   /** How many ledges a style needs for this many stacks. */
@@ -790,7 +851,7 @@ export class AlbumWall {
     // Now and then it looks again, for pictures that arrived in the meantime.
     if (!moving && gap < 500 && now - this.stirred > 1000 && document.querySelector("dialog[open]")) return;
     // At rest, half the frames look the same and use half the power.
-    const resting = !moving && now - this.lastTouch > 4000 && Math.abs(this.scroll - this.scrollGoal) < 0.2;
+    const resting = !moving && !this.busy && now - this.lastTouch > 4000 && Math.abs(this.scroll - this.scrollGoal) < 0.2;
     // A still view costs nothing once everything hangs in its place.
     if (this.mode === "still" && now - this.stirred > 5000) { this.lastFrame = now; return; }
     if (resting && gap < 30) return;
@@ -846,18 +907,24 @@ export class AlbumWall {
         // On its way back an album casts no shadow until it hangs again, so until then the others' needn't be redrawn.
         const wasOut = sleeve.inHand;
         if (!sleeve.update(pace, isHeld && this.held!.at === sleeve.place) || isHeld) continue;
+        if (this.hanging && !this.near(s.x)) continue;
         moved = true;
         shadows ||= !wasOut || !sleeve.inHand;
       }
     });
     for (const sleeve of this.leaving) { sleeve.update(dt, false); moved = shadows = true; }
     this.restless = moved;
-    if (shadows) this.renderer.shadowMap.needsUpdate = true;
+    // While the first records arrive there is a lot to do, so then every other frame keeps the shadows of the one before.
+    this.unshaded ||= shadows;
+    if (this.unshaded && !(this.hanging && this.shaded)) { this.renderer.shadowMap.needsUpdate = true; this.unshaded = false; this.shaded = true; }
+    else this.shaded = false;
     this.extension?.update?.(dt);
     this.dust.visible = !this.calm.matches && !this.held && this.mode !== "still";
     this.dust.position.set(this.scroll - 4.5, -2.5, 0.4);
-    if (draw) this.renderer.render(this.scene, this.camera);
+    if (draw) { this.unseen?.(); this.renderer.render(this.scene, this.camera); }
   }
+  private unshaded = false;
+  private shaded = false;
   /** Whether a sleeve was moving in the last frame. */
   private restless = false;
 
@@ -928,5 +995,5 @@ export class AlbumWall {
   }
 
   /** Stops the clock, so tests can step it with advance(). */
-  pause() { cancelAnimationFrame(this.frame); }
+  pause() { this.paused = true; cancelAnimationFrame(this.frame); }
 }

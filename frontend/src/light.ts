@@ -96,6 +96,7 @@ export function lit<T extends THREE.Material>(material: T, part: Part = "wall"):
   return material;
 }
 
+let generator: THREE.PMREMGenerator | undefined;
 /** A small invisible studio, reflected by vinyl, brass and glazed tiles. */
 export function reflections(renderer: THREE.WebGLRenderer, panels: [color: string, power: number, x: number, y: number, z: number, w: number, h: number][], ambient: string) {
   const scene = new THREE.Scene();
@@ -109,11 +110,9 @@ export function reflections(renderer: THREE.WebGLRenderer, panels: [color: strin
     panel.lookAt(0, 0, 0);
     scene.add(panel);
   }
-  const generator = new THREE.PMREMGenerator(renderer);
+  // It is kept, with the materials, because their shaders are needed again for the next room.
+  generator ??= new THREE.PMREMGenerator(renderer);
   const texture = generator.fromScene(scene, 0.02).texture;
-  generator.dispose();
-  scene.traverse((o) => {
-    if (o instanceof THREE.Mesh) { o.geometry.dispose(); o.material.dispose(); }
-  });
+  scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
   return texture;
 }

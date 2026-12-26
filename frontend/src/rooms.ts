@@ -2,12 +2,13 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { face } from "./canvas";
 import { room } from "./light";
-import { bend, gas, glow, tube, type Area, type Pool } from "./neon";
+import { bend, gas, glow, tube } from "./neon";
+import type { Area, Pool } from "./glow";
 import { rng } from "./noise";
 import { beams, jukebox, lamp, plant, rug, shell, sideboard, speaker, type Space } from "./scenery";
-import { bricks, Kit, painted, planks, sheet, standard, stretch, tiles, wood } from "./surfaces";
+import { bricks, Kit, painted, planks, sheet, standard, stretch, tiles, wood, type Steps } from "./surfaces";
 import { asTexture } from "./sleeve";
-export { disposeRoom } from "./surfaces";
+export { disposeRoom, texturesIn } from "./surfaces";
 
 /** Where the stacks stand. Heights are the tops of the ledges. */
 export interface Layout {
@@ -44,13 +45,13 @@ export interface RoomStyle {
   spot: [number, number, number];
   dust: string;
   /** Builds the room in steps, so that it can be done bit by bit while the wall is in use. */
-  build(layout: Layout, renderer: THREE.WebGLRenderer): Generator<void, THREE.Group>;
+  build(layout: Layout, renderer: THREE.WebGLRenderer): Steps<THREE.Group>;
 }
 
 interface Label { text: string; font: string; x: number; y: number; z: number; height: number; color: string; turn?: number }
 
 /** Letters on a wall or a shelf. All of them are painted on one sheet, so they are drawn in one go. */
-function labels(items: Label[], wornAway = 0): THREE.Object3D {
+function* labels(items: Label[], wornAway = 0): Steps<THREE.Object3D> {
   if (!items.length) return new THREE.Group(); // a new wall has no years yet
   const canvas = document.createElement("canvas"), g = canvas.getContext("2d")!, pad = 8, W = 2048;
   const spots = items.map((l) => {
@@ -76,6 +77,7 @@ function labels(items: Label[], wornAway = 0): THREE.Object3D {
     for (let i = 0; i < W * canvas.height * 0.0024 * wornAway; i++) {
       g.globalAlpha = random() * 0.7;
       g.fillRect(random() * W, random() * canvas.height, 3 + random() * 26, 1 + random() * 2.4);
+      if (i % 200 === 199) yield;
     }
   }
   const material = standard({ map: asTexture(canvas), transparent: true, depthWrite: false, roughness: 0.8 }), kit = new Kit();
@@ -84,7 +86,7 @@ function labels(items: Label[], wornAway = 0): THREE.Object3D {
     for (let v = 0; v < 4; v++) uv.setXY(v, (s.x + uv.getX(v) * s.w) / W, 1 - (s.y + (1 - uv.getY(v)) * s.h) / canvas.height);
     kit.add(material, sheet, { at: [l.x, l.y, l.z], turn: [0, 0, l.turn ?? 0] });
   });
-  const mesh = kit.done(false).children[0] as THREE.Mesh;
+  const mesh = (yield* kit.done(false)).children[0] as THREE.Mesh;
   mesh.renderOrder = 1;
   return mesh;
 }
@@ -92,8 +94,8 @@ function labels(items: Label[], wornAway = 0): THREE.Object3D {
 /** Evenly from end to end, about this far apart. */
 const spread = (from: number, to: number, step: number) => { const n = Math.max(1, Math.round((to - from) / step)); return Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n); };
 /** The wall that the records are on. */
-function backing(space: Space, material: THREE.Material) {
-  const wall = new Kit().add(material, sheet(space.right - space.left, space.ceiling - space.floor), { at: [middle(space), (space.ceiling + space.floor) / 2, 0] }).done(false);
+function* backing(space: Space, material: THREE.Material) {
+  const wall = yield* new Kit().add(material, sheet(space.right - space.left, space.ceiling - space.floor), { at: [middle(space), (space.ceiling + space.floor) / 2, 0] }).done(false);
   wall.name = "wall"; // pictures.mjs looks for it
   return wall;
 }
@@ -116,7 +118,7 @@ const cabin: RoomStyle = {
     room.uFire.value.y = Math.max(3.4, w / 2);
 
     const boards = yield* planks(renderer), beam = yield* timber();
-    const wall = backing(space, standard({ ...boards, roughness: 0.86 }));
+    const wall = yield* backing(space, standard({ ...boards, roughness: 0.86 }));
 
     // The light comes from below, so the lip of a ledge would draw a dark line across the foot of every record.
     const kit = new Kit(), shelves = new Kit(), ledge = standard({ ...beam, bumpScale: 4, roughness: 0.7 }), iron = standard({ color: "#1b1817", roughness: 0.55, metalness: 0.75 });
@@ -131,12 +133,12 @@ const cabin: RoomStyle = {
         kit.box(iron, 0.05, 0.3, 0.012, { at: [b, y - 0.18, 0.13], turn: [0.85, 0, 0] }, 0.004);
       }
     }
-    const group = new THREE.Group().add(wall, shelves.done(false), kit.done());
+    const group = new THREE.Group().add(wall, yield* shelves.done(false), yield* kit.done());
     yield;
-    group.add(labels(layout.places.map((p) => ({ text: String(p.year), font: "Rokkitt", x: p.x, y: p.y - 0.043, z: 0.3095, height: 0.118, color: "#f0e2c4" })), 0.5));
+    group.add(yield* labels(layout.places.map((p) => ({ text: String(p.year), font: "Rokkitt", x: p.x, y: p.y - 0.043, z: 0.3095, height: 0.118, color: "#f0e2c4" })), 0.5));
 
     yield;
-    group.add(shell(space,
+    group.add(yield* shell(space,
       standard({ ...boards, color: "#8d6f58", roughness: 0.7 }, "scenery"),
       standard({ ...boards, color: "#8a7462", roughness: 0.9 }, "scenery"),
       standard({ ...boards, color: "#c9b5a0", roughness: 0.86 }, "scenery")));
@@ -145,9 +147,9 @@ const cabin: RoomStyle = {
     beams(scene, oak, space, 3.4, 0.42, 0.45);
     listening(scene, layout, oak, dark, brass);
     yield;
-    rug(scene, "cabin rug", ["#7c2f22", "#d9c49a", "#1f2c33", "#c07a34"], mid, space.floor, 4.4, 8.6, 4.6);
+    yield* rug(scene, "cabin rug", ["#7c2f22", "#d9c49a", "#1f2c33", "#c07a34"], mid, space.floor, 4.4, 8.6, 4.6);
     yield;
-    group.add(scene.done(false));
+    group.add(yield* scene.done(false));
     return group;
   },
 };
@@ -171,7 +173,7 @@ const loft: RoomStyle = {
     room.uSpot.value.set(mid, space.ceiling - 1, 7);
 
     const brick = yield* bricks(renderer), kit = new Kit();
-    const group = new THREE.Group().add(backing(space, standard({ ...brick, roughness: 0.93 })));
+    const group = new THREE.Group().add(yield* backing(space, standard({ ...brick, roughness: 0.93 })));
 
     // Folded steel ledges, with a paper tag clipped under every stack.
     const steel = standard({ color: "#1d1e20", roughness: 0.42, metalness: 0.6 }), card = standard({ color: "#efe3c8", roughness: 0.95 });
@@ -189,11 +191,11 @@ const loft: RoomStyle = {
       });
       return { text: String(p.year), font: "Barlow", x: p.x, y: p.y - 0.106, z: 0.2868, height: 0.118, color: "#25211d", turn };
     });
-    group.add(kit.done(), labels(years));
+    group.add(yield* kit.done(), yield* labels(years));
 
     const boards = yield* planks(renderer);
     yield;
-    group.add(shell(space,
+    group.add(yield* shell(space,
       standard({ ...boards, color: "#d8c3a8", roughness: 0.6 }, "scenery"),
       standard({ color: "#d9d6cf", roughness: 1 }, "scenery"),
       standard({ ...brick, roughness: 0.93 }, "scenery")));
@@ -202,10 +204,10 @@ const loft: RoomStyle = {
     beams(scene, black, space, 4.6, 0.3, 0.44);
     listening(scene, layout, oak, standard({ color: "#2a2724", roughness: 0.7 }, "scenery"), standard({ color: "#b9bcc0", metalness: 0.9, roughness: 0.3 }, "scenery"));
     yield;
-    rug(scene, "loft rug", ["#e6dcc6", "#3a4a52", "#c96a3b", "#8a9a7a"], mid, space.floor, 4.4, 7.8, 4.4);
+    yield* rug(scene, "loft rug", ["#e6dcc6", "#3a4a52", "#c96a3b", "#8a9a7a"], mid, space.floor, 4.4, 7.8, 4.4);
     plant(scene, standard({ color: "#c7683f", roughness: 0.9 }, "scenery"), standard({ color: "#3f6b43", roughness: 0.6, side: THREE.DoubleSide }, "scenery"), space.right - 0.95, space.floor, 1.1, 3.7);
     yield;
-    group.add(scene.done(false));
+    group.add(yield* scene.done(false));
     return group;
   },
 };
@@ -233,24 +235,24 @@ const lounge: RoomStyle = {
     ];
     // Postcards hang between the shelves and the lamp, and need some light of their own.
     if (shine - to > 2) pools.push({ x: (to + shine) / 2, y: ledges[0] - 0.4, wide: (shine - to) / 2 + 0.9, high: 2.4, color: [190, 150, 112] });
-    const { map, air } = yield* glow(area, strokes, ledges.map((y) => ({ y, from: from + 0.05, to: to - 0.05 })), pools);
+    const { map, air } = yield* glow({ area, strokes, shelves: ledges.map((y) => ({ y, from: from + 0.05, to: to - 0.05 })), pools });
     room.uGlow.value = map;
     room.uGlowArea.value.set(area.left, area.bottom, area.width, area.height);
 
     yield;
     const glazed = yield* tiles(renderer);
-    const group = new THREE.Group().add(backing(space, standard({ ...glazed, roughness: 0.34 })));
+    const group = new THREE.Group().add(yield* backing(space, standard({ ...glazed, roughness: 0.34 })));
 
     yield;
     const neon = new Kit(), gasLight = gas(), clip = standard({ color: "#16181a", roughness: 0.6 }), kit = new Kit();
-    for (const [n, stroke] of strokes.entries()) { neon.add(gasLight, tube(stroke, 0.0105, 0.075)); if (n % 12 === 11) yield; }
+    for (const stroke of strokes) neon.add(gasLight, () => tube(stroke, 0.0105, 0.075));
     for (const s of strokes) for (const [cx, cy] of [s[2], s[s.length - 3]]) kit.add(clip, new THREE.CylinderGeometry(0.006, 0.009, 0.07, 6), { at: [cx, cy, 0.035], turn: [Math.PI / 2, 0, 0] });
     const haze = new THREE.Mesh(new THREE.PlaneGeometry(area.width, area.height),
       new THREE.MeshBasicMaterial({ map: air, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
     haze.position.set(area.left + area.width / 2, area.bottom + area.height / 2, 0.09);
     haze.renderOrder = 2;
     haze.userData.glow = map; // to be thrown away with the room
-    group.add(neon.done(false), haze);
+    group.add(yield* neon.done(false), haze);
 
     yield;
     // Walnut shelves with a brass rail, lit along their back edge.
@@ -265,10 +267,10 @@ const lounge: RoomStyle = {
       kit.add(strip, new THREE.BoxGeometry(long - 0.12, 0.012, 0.03), { at: [x, y - 0.08, 0.255] });
     }
     yield;
-    group.add(kit.done());
+    group.add(yield* kit.done());
 
     yield;
-    group.add(shell(space,
+    group.add(yield* shell(space,
       standard({ map: checkers(), roughness: 0.35 }, "scenery"),
       standard({ color: "#2a1a18", roughness: 0.8 }, "scenery"),
       standard({ ...glazed, color: "#9fb0b0", roughness: 0.25 }, "scenery")));
@@ -280,14 +282,14 @@ const lounge: RoomStyle = {
     scene.add(warm, stretch(new THREE.BoxGeometry(w, high, 0.08), w / 2.6), { at: [mid, space.floor + high / 2, 0.04] });
     scene.add(warm, stretch(new RoundedBoxGeometry(w, 0.1, 0.2, 2, 0.02), w / 2.6), { at: [mid, space.floor + high, 0.1] });
     scene.add(metal, new THREE.CylinderGeometry(0.014, 0.014, w, 8), { at: [mid, space.floor + high - 0.09, 0.12], turn: [0, 0, Math.PI / 2] });
-    for (let i = 0; i < n; i++) scene.add(warm, stretch(new RoundedBoxGeometry(step - 0.24, high - 0.5, 0.06, 2, 0.03), 0.15), { at: [space.left + (i + 0.5) * step, space.floor + high / 2, 0.09] });
+    for (let i = 0; i < n; i++) scene.add(warm, () => stretch(new RoundedBoxGeometry(step - 0.24, high - 0.5, 0.06, 2, 0.03), 0.15), { at: [space.left + (i + 0.5) * step, space.floor + high / 2, 0.09] });
     yield;
     scene.put({ at: [player, space.floor, 0.85], size: [0.86, 0.86, 0.86] }, () => jukebox(scene, warm, metal, 0, 0, 0));
     lamp(scene, metal, shine, space.floor, 0.75, tall);
     yield;
-    rug(scene, "lounge rug", ["#4a1626", "#c08b45", "#123a40", "#d98a5a"], x + 0.2, space.floor, 4.2, 8, 4.2);
+    yield* rug(scene, "lounge rug", ["#4a1626", "#c08b45", "#123a40", "#d98a5a"], x + 0.2, space.floor, 4.2, 8, 4.2);
     yield;
-    group.add(scene.done(false));
+    group.add(yield* scene.done(false));
     return group;
   },
 };

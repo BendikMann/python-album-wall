@@ -2,6 +2,7 @@ import { loadPicture, printPart, type Part } from "./art";
 import type { Sheet } from "./canvas";
 import type { Album, Picture } from "./data";
 import { files } from "./fonts";
+import type { Lights } from "./glow";
 import type { Order, Print } from "./printer";
 import Printer from "./printer?worker&inline";
 
@@ -22,6 +23,18 @@ function start(): Worker | null {
     made.postMessage({ fonts: Object.fromEntries(Object.entries(files).map(([name, url]) => [name, new URL(url, location.href).href])) } satisfies Order);
     return made;
   } catch { return null; }
+}
+
+function ask(order: Order & { id: number }, moved: Transferable[] = []) {
+  const reply = new Promise<ImageBitmap[] | undefined>((done) => waiting.set(order.id, done));
+  worker!.postMessage(order, moved);
+  return reply;
+}
+
+/** The light on a wall and in the air before it, or nothing if the page has to paint it. */
+export async function printGlow(lights: Lights) {
+  worker ??= start();
+  return worker ? ask({ id: ++count, lights }) : undefined;
 }
 
 const whole = (p: Picture | null) => p && { ...p, large: new URL(p.large, location.href).href, small: new URL(p.small, location.href).href };
@@ -55,9 +68,7 @@ export async function printStrips(album: Album, part: Part, size: number, disc: 
       if (image instanceof HTMLImageElement) pictures.push([size > 640 ? own.large : own.small, await inStrips(image, size)]);
     }
     if (worker) {
-      const id = ++count, reply = new Promise<ImageBitmap[] | undefined>((done) => waiting.set(id, done));
-      worker.postMessage({ id, album: copy, part, size, disc, flip, strips, pictures } satisfies Order, pictures.flatMap(([, parts]) => parts));
-      const bitmaps = await reply;
+      const bitmaps = await ask({ id: ++count, album: copy, part, size, disc, flip, strips, pictures }, pictures.flatMap(([, parts]) => parts));
       if (bitmaps) return bitmaps;
     }
   }

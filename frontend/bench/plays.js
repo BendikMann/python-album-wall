@@ -48,7 +48,7 @@
     { name: "zoom out again", frames: 80, start: () => wall().putBack() },
     { name: "step back", frames: 90, start: () => { wall().steppedBack = true; } },
     { name: "step forward", frames: 90, start: () => { wall().steppedBack = false; } },
-    { name: "change rooms", frames: 80, start: () => { was = wall().styleId; wall().setStyle(was === "bar" ? "cabin" : "bar"); } },
+    { name: "change rooms", frames: 80, start: () => { was = wall().styleId; wall().setStyle({ cabin: "loft", loft: "bar", bar: "cabin" }[was]); } },
     { name: "change rooms back", frames: 80, start: () => wall().setStyle(was) },
   ];
 
