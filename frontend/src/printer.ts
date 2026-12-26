@@ -1,4 +1,4 @@
-import { pen } from "./canvas";
+import { pen, sheet, type Sheet } from "./canvas";
 import { given, printPart, type Part } from "./art";
 import type { Album } from "./data";
 import { paintGlow, type Lights } from "./glow";
@@ -18,6 +18,20 @@ function joined(strips: ImageBitmap[]) {
   return canvas;
 }
 
+/** The rows of a picture from one height to another. */
+function cut(canvas: Sheet, from: number, to: number) {
+  if (to - from === canvas.height) return canvas;
+  const strip = sheet(canvas.width, to - from);
+  pen(strip).drawImage(canvas, 0, -from);
+  return strip;
+}
+
+/**
+ * Graphics cards want their pictures upside down, and can't turn this kind by themselves. It always packs a whole canvas:
+ * Safari on iPhones turns a picture before it cuts a piece out, so a strip from the top came from the bottom.
+ */
+const packed = (canvas: Sheet, flip: boolean) => createImageBitmap(canvas, { imageOrientation: flip ? "flipY" : "from-image", premultiplyAlpha: flip ? "none" : "default" });
+
 addEventListener("message", ({ data }: MessageEvent<Order>) => {
   if ("fonts" in data) {
     fonts = Promise.allSettled(Object.entries(data.fonts).map(async ([name, url]) => { desk.fonts.add(await new FontFace(name, `url(${url})`).load()); }));
@@ -26,7 +40,7 @@ addEventListener("message", ({ data }: MessageEvent<Order>) => {
   if ("lights" in data) {
     line = line.then(async () => {
       try {
-        const { wall, halo } = paintGlow(data.lights), bitmaps = await Promise.all([wall, halo].map((c) => createImageBitmap(c, { imageOrientation: "flipY", premultiplyAlpha: "none" })));
+        const { wall, halo } = paintGlow(data.lights), bitmaps = await Promise.all([wall, halo].map((c) => packed(c, true)));
         desk.postMessage({ id: data.id, bitmaps }, bitmaps);
       } catch { desk.postMessage({ id: data.id }); }
     });
@@ -38,8 +52,7 @@ addEventListener("message", ({ data }: MessageEvent<Order>) => {
       await fonts;
       for (const [url, parts] of pictures) given.set(url, joined(parts));
       const canvas = await printPart(album, part, size, disc);
-      // Graphics cards want their pictures upside down, and can't turn this kind by themselves.
-      const from = (i: number) => Math.round((size * i) / strips), bitmaps = await Promise.all(Array.from({ length: strips }, (_, i) => createImageBitmap(canvas, 0, from(i), size, from(i + 1) - from(i), { imageOrientation: flip ? "flipY" : "from-image", premultiplyAlpha: flip ? "none" : "default" })));
+      const from = (i: number) => Math.round((size * i) / strips), bitmaps = await Promise.all(Array.from({ length: strips }, (_, i) => packed(cut(canvas, from(i), from(i + 1)), flip)));
       desk.postMessage({ id, bitmaps }, bitmaps);
     } catch {
       desk.postMessage({ id }); // the page prints it instead

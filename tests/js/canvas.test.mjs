@@ -17,3 +17,9 @@ test("every canvas is painted without the graphics card", () => {
 test("the shade over the whole screen has a layer of its own", () => {
   assert.match(read("ui.css"), /body::after \{[^}]*will-change: opacity/);
 });
+
+test("no picture is turned and cut in one go, because Safari on iPhones cuts out the wrong piece", () => {
+  for (const name of readdirSync(src).filter((n) => n.endsWith(".ts")))
+    for (const [call] of read(name).matchAll(/createImageBitmap\([^{]*\{[^}]*imageOrientation/g))
+      assert.match(call, /createImageBitmap\(\w+, \{/, name);
+});
