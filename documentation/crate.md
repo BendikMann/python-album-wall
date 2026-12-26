@@ -35,5 +35,11 @@ await offerUndo(wall);          // the tag, if the newest album can still be tak
 
 Both need a login. Hanging and taking back use `/api/favorites/`.
 
-- `GET /api/records/?q=ok+comp` searches by title, artist or both. Without `q` it returns what is on other people's walls and not on yours. Each record has a drawn `front` that can be shown at once, and maybe a `front_scan` to put over it when that loads.
+- `GET /api/records/?q=ok+comp` searches by title, artist or both. Without `q` it returns what is on other people's walls and not on yours. With `typing=1` it only answers with what can be found at once, and `finished` says whether a search without it may find more. A new search with the same `crate` stops the older one. Each record has a drawn `front` that can be shown at once, and maybe a `front_scan` to put over it when that loads.
 - `GET /albums/records/<release>/back/` draws the back with the track list.
+
+## Where records come from
+
+1. With a local MusicBrainz database, `album_index.py` keeps a small index of albums with two or more releases in `album_index.sqlite3`. It answers in milliseconds, also for common and unfinished words. It is made in the background when someone opens the crate, and again when it is a week old. The file can be deleted at any time.
+2. If the index finds fewer than five albums, and the person pauses or presses Enter, the local database is searched for the rest.
+3. If there is still nothing, or without a local database, the MusicBrainz website is asked. It allows one request per second.

@@ -23,8 +23,10 @@ export class Bin {
   get current() { return this.records[this.at]; }
   get currentNode() { return this.#cards[this.at]?.node; }
 
-  /** Records that were already in the crate stay in it. The rest drop in from above. */
-  fill(records) {
+  /** Records that were already in the crate stay in it. The rest drop in from above.
+   *  @param keepPlace stay at the record that faces you, if it is still there */
+  fill(records, keepPlace = false) {
+    const looking = keepPlace && this.current?.release_group;
     const known = new Map(this.#cards.map((card) => [card.record.release_group, card]));
     this.#cards = records.map((record, i) => {
       const kept = known.get(record.release_group);
@@ -33,7 +35,7 @@ export class Bin {
     });
     for (const card of known.values()) { card.node.tabIndex = -1; card.node.inert = true; this.#leaving.add(card); }
     this.records = records;
-    this.at = this.#place = 0;
+    this.at = this.#place = Math.max(0, records.findIndex((record) => record.release_group === looking));
     this.node.append(...this.#cards.map((card) => card.node));
     this.#wake();
     this.onTurn();

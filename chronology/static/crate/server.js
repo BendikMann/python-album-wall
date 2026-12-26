@@ -21,7 +21,10 @@ async function ask(address, { method = "GET", body, signal } = {}) {
 const cookie = (name) =>
   decodeURIComponent(document.cookie.split("; ").find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1) ?? "");
 
-export const findRecords = (query, signal) => ask(`/api/records/?q=${encodeURIComponent(query)}`, { signal });
+const crate = Math.random().toString(36).slice(2);
+/** @param typing asks only for what can be found at once. `finished` in the answer says if there may be more */
+export const findRecords = (query, { typing, signal }) =>
+  ask(`/api/records/?${new URLSearchParams({ q: query, crate, ...(typing && { typing: 1 }) })}`, { signal });
 export const loadWall = (username) => ask(`/api/walls/${encodeURIComponent(username)}/`);
 export const hang = ({ release, release_group }) =>
   ask("/api/favorites/", { method: "POST", body: { release, release_group } });

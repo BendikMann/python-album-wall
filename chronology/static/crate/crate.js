@@ -5,7 +5,10 @@ import { backOf, findRecords, hang, loadWall } from "./server.js";
 import { StandInWall } from "./stand_in.js";
 import { UndoTag } from "./undo_tag.js";
 
-const TYPING_PAUSE = 380;
+const TYPING_PAUSE = 250;
+const THINKING_PAUSE = 900; // after that, someone who types has probably finished
+const RETRY_PAUSE = 1500;
+const pause = (time) => new Promise((resolve) => setTimeout(resolve, time));
 let styles;
 
 /**
@@ -36,6 +39,7 @@ class Crate {
   #search = null;
   #typing = 0;
   #asked = null; // the query whose records are in the crate
+  #digging = false; // more records for it may come
   #undoMinutes = 10;
   #turned = false;
   #busy = false;
@@ -137,7 +141,7 @@ class Crate {
       event.preventDefault();
       // Never pull out what an older search found.
       if (this.input.value.trim() === this.#asked) this.#pullOut();
-      else { clearTimeout(this.#typing); this.#look(this.input.value); }
+      else { clearTimeout(this.#typing); this.#look(this.input.value, false); }
     }
   }
 
@@ -151,22 +155,52 @@ class Crate {
 
   // ---- Looking for a record ----
 
-  async #look(text) {
+  /** @param typing the text may not be finished, as nobody pressed Enter */
+  async #look(text, typing = true) {
     const query = text.trim();
-    if (query === this.#asked || query.length === 1) return;
+    if ((query === this.#asked && !this.#digging) || query.length === 1) return;
     this.#search?.abort();
     const search = (this.#search = new AbortController());
+    const isOld = () => search.signal.aborted;
     this.#asked = null;
+    this.#digging = true;
     this.status.textContent = query ? "Digging…" : "";
-    try {
-      const { records, undo_minutes } = await findRecords(query, search.signal);
-      this.#asked = query;
-      this.#undoMinutes = undo_minutes;
-      this.bin.fill(records);
-      this.status.textContent = this.#found(query, records.length);
-    } catch (error) {
-      if (error.name !== "AbortError") this.status.textContent = `${error.message} Press Enter to look again.`;
+
+    if (typing && query) {
+      // A failure here says nothing, because the thorough search comes next.
+      const quick = await findRecords(query, { typing: true, signal: search.signal }).catch(() => null);
+      if (isOld()) return;
+      if (quick?.records.length || quick?.finished) this.#fill(query, quick);
+      if (quick?.finished) return;
+      await pause(THINKING_PAUSE);
+      if (isOld()) return;
     }
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const answer = await findRecords(query, { signal: search.signal });
+        if (!isOld()) this.#fill(query, { ...answer, finished: true });
+        return;
+      } catch (error) {
+        if (isOld()) return;
+        if (attempt === 2) {
+          this.#digging = false;
+          this.status.textContent = this.#asked === query
+            ? this.#found(query, this.bin.records.length) : `${error.message} Press Enter to look again.`;
+          return;
+        }
+      }
+      await pause(RETRY_PAUSE);
+      if (isOld()) return;
+    }
+  }
+
+  #fill(query, { records, undo_minutes, finished }) {
+    // More records for the same search arrive around the one you are looking at.
+    this.bin.fill(records, this.#asked === query);
+    this.#asked = query;
+    this.#digging = !finished;
+    this.#undoMinutes = undo_minutes;
+    this.status.textContent = finished ? this.#found(query, records.length) : `${records.length} so far. Still digging…`;
   }
 
   #found(query, count) {
