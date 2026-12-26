@@ -95,16 +95,36 @@ class CrateTests(FakeMusicBrainz, TestCase):
 
     @patch("chronology.crate.search_albums")
     def test_found_records_have_a_cover_at_once(self, search):
-        search.return_value = [found(), found("Kid A", "2000"), found("<b>", "2003-06")]
+        search.return_value = [found(), found("Kid A", "2000"), found("<b>", "2003-06")], True, False
 
         response = self.client.get(reverse("records-api"), {"q": " radiohead "})
 
-        search.assert_called_once_with("radiohead", 24)
+        self.assertEqual(search.call_args.args[:3], ("radiohead", 24, False))
         records = response.json()["records"]
         self.assertEqual([record["released"] for record in records], ["1997-05-21", "2000-01-01", "2003-06-01"])
         self.assertTrue(records[0]["front"].startswith("data:image/svg+xml;base64,"))
         self.assertIn(records[0]["release_group"], records[0]["front_scan"])
         self.assertIn("csrftoken", response.cookies)
+
+    @patch("chronology.crate.search_albums")
+    def test_a_newer_search_from_the_same_crate_stops_the_older_one(self, search):
+        tickets = []
+
+        def search_albums(query, limit, typing, ticket):
+            tickets.append(ticket)
+            if query == "dea":
+                for crate in ("other", "mine"):
+                    self.client.get(reverse("records-api"), {"q": "death", "crate": crate})
+                    if crate == "other":
+                        self.assertFalse(ticket.is_cancelled)
+                ticket.check()
+            return [], True, False
+        search.side_effect = search_albums
+
+        response = self.client.get(reverse("records-api"), {"q": "dea", "crate": "mine", "typing": "1"})
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual([ticket.is_cancelled for ticket in tickets], [True, False, False])
 
     @patch("chronology.crate.search_albums", side_effect=NetworkError("down"))
     def test_search_says_when_musicbrainz_is_down(self, search):

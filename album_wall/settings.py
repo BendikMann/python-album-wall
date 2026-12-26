@@ -176,6 +176,9 @@ DATABASES = {
 # A local copy of the MusicBrainz database, see README.md. Without it, the MusicBrainz website is used.
 MUSICBRAINZ_DATABASE = os.environ.get("MUSICBRAINZ_DATABASE", "")
 
+# Made from that copy by album_index.py, for searching while typing.
+ALBUM_INDEX = BASE_DIR / ('test_album_index.sqlite3' if 'test' in sys.argv[1:2] else 'album_index.sqlite3')
+
 # Should be changed to Redis or smthn similar in Prod
 CACHES = {
     "default": {

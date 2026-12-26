@@ -3,6 +3,8 @@
 The crate itself is chronology/static/crate/. See documentation/crate.md.
 """
 import base64
+import threading
+from contextlib import contextmanager
 from datetime import date
 from uuid import UUID
 
@@ -17,14 +19,19 @@ from django.views.decorators.http import require_GET
 from django.views.generic import TemplateView
 from musicbrainzngs import ResponseError, WebServiceError
 
+import album_index
 from chronology import cover_design, editions
 from chronology.favorites import art_as_json
 from chronology.models import Album, FavoriteAlbum
-from music_brainz_integration import search_albums
+from music_brainz_integration import Superseded, Ticket, search_albums
 
 ARCHIVE = "https://coverartarchive.org"
 MAX_QUERY = 200
 RECORDS = 24
+
+# The running search of each open crate.
+_searches = {}
+_searches_lock = threading.Lock()
 
 
 class CrateView(LoginRequiredMixin, TemplateView):
@@ -39,16 +46,42 @@ def records(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Log in to add albums."}, status=401)
     query = request.GET.get("q", "").strip()[:MAX_QUERY]
+    finished, guessed = True, False
     if query:
         try:
-            found = [_from_search(album) for album in search_albums(query, RECORDS)]
+            with _only_search(request) as ticket:
+                albums, finished, guessed = search_albums(query, RECORDS, request.GET.get("typing") == "1", ticket)
+            found = [_from_search(album) for album in albums]
+        except Superseded:
+            return JsonResponse({"error": "A newer search has taken over."}, status=409)
         except WebServiceError:
             return JsonResponse({"error": "MusicBrainz isn't answering right now. Try again in a moment."}, status=503)
     else:
+        # Someone has opened the crate, and will probably search in a moment.
+        album_index.prepare()
         found = _from_other_walls(request.user)
-    response = JsonResponse({"records": found, "undo_minutes": settings.FAVORITE_UNDO_MINUTES})
+    response = JsonResponse({
+        "records": found, "finished": finished, "guessed": guessed, "undo_minutes": settings.FAVORITE_UNDO_MINUTES,
+    })
     patch_cache_control(response, private=True, no_cache=True)
     return response
+
+
+@contextmanager
+def _only_search(request):
+    """Stops the search that the same crate was still doing."""
+    key = (request.user.pk, request.GET.get("crate", "")[:40])
+    ticket = Ticket()
+    with _searches_lock:
+        previous, _searches[key] = _searches.get(key), ticket
+    if previous:
+        previous.cancel()
+    try:
+        yield ticket
+    finally:
+        with _searches_lock:
+            if _searches.get(key) is ticket:
+                del _searches[key]
 
 
 @require_GET

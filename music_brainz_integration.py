@@ -1,18 +1,22 @@
 import datetime
+import hashlib
 import logging
 import math
 import re
+import threading
 import unicodedata
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Optional, Union
+from typing import NamedTuple, Optional, Union
 from uuid import UUID
 
 import musicbrainzngs
 import psycopg
+from django.core.cache import cache
 
+import album_index
 import musicbrainz_mirror
 
 logger = logging.getLogger(__name__)
@@ -40,13 +44,123 @@ musicbrainzngs.set_useragent("Album-Wall", "0.1", 'Bendik.Mann@outlook.com')
 _ALBUMS = "-primarytype:single primarytype:album^4 releases:[8 TO *]^4 releases:[25 TO *]^8"
 
 
-def search_albums(query: str, limit=24) -> list[dict]:
-    """Finds albums by title, artist or both, also when the last word is not finished yet."""
+# With fewer than this many well known albums, one that hardly anybody knows may be meant.
+ENOUGH = 5
+
+_website_line = threading.Lock()
+
+
+class Superseded(Exception):
+    """Whoever asked is already searching for something else."""
+
+
+class Ticket:
+    """Lets a newer search stop an older one."""
+
+    def __init__(self):
+        self.is_cancelled = False
+        self.on_cancel = None
+
+    def cancel(self):
+        self.is_cancelled = True
+        if stop := self.on_cancel:
+            try:
+                stop(timeout=2)
+            except psycopg.Error:
+                pass  # It had just finished.
+
+    def check(self):
+        if self.is_cancelled:
+            raise Superseded
+
+
+class Found(NamedTuple):
+    albums: list[dict]
+    # False when a search that isn't for typing may find more.
+    finished: bool = True
+    # True when nothing has the words that were written, and these are only spelled almost like them.
+    guessed: bool = False
+
+
+def search_albums(query: str, limit=24, typing=False, ticket=None) -> Found:
+    """Finds albums by title, artist or both, also when the last word is not finished yet.
+
+    While someone is typing only the fast index is used if there is a local database, so that half
+    a word doesn't start a slow search.
+    """
+    ticket = ticket or Ticket()
     query = " ".join(query.split())
     if not query:
+        return Found([])
+
+    has_mirror = musicbrainz_mirror.is_configured()
+    known = _search_index(query, limit) if has_mirror else []
+    if len(known) >= ENOUGH:
+        return Found(_as_albums(known, query, limit))
+    if typing and has_mirror:
+        return Found(_as_albums(known, query, limit), finished=False)
+
+    ticket.check()
+    rows = known + _search_mirror(query, limit, ticket) if has_mirror else []
+    ticket.check()
+    if rows:
+        return Found(_as_albums(rows, query, limit))
+    if has_mirror:
+        similar = _search_index(query, limit, misspelled=True)
+        if similar:
+            return Found(_as_albums(similar, query, limit), guessed=True)
+    return Found(_search_website(query, limit, ticket))
+
+
+def _search_index(query: str, limit: int, misspelled=False) -> list[dict]:
+    album_index.prepare()
+    words = album_index.words_of(query)
+    if misspelled:
+        return _look_up(album_index.search_misspelled(words) or [], words, limit)
+    found = album_index.search(words) or []
+    if "by" in words[1:-1] and len(found) < ENOUGH:
+        found += album_index.search([word for word in words if word != "by"]) or []
+    return _look_up(found, words, limit)
+
+
+def _look_up(found: list[dict], words: list[str], limit: int) -> list[dict]:
+    if not found:
         return []
-    # The mirror only knows whole words, and needs a "by" between the title and the artist.
-    return _search_mirror(query, limit) or _search_website(query, limit)
+    best = sorted(found, key=lambda row: -_score(row, words))[:limit]
+    try:
+        # The index doesn't have the dates and releases.
+        return musicbrainz_mirror.get_albums(list(dict.fromkeys(row["release_group_id"] for row in best)))
+    except psycopg.Error as error:
+        logger.warning("Could not get albums from the local database: %s", error)
+        return []
+
+
+def _score(row: dict, words: list[str]) -> float:
+    """Well known albums come first, and those with exactly the title or artist that was written."""
+    score = math.log2(max(row["release_count"], 1)) + 2 * bool(row["album"])
+    for name in (row["title"], row["artist"]):
+        part = album_index.words_of(name)
+        # Either one can come first: "ok computer radiohead" or "radiohead ok computer".
+        if part and part in (words[:len(part)], words[-len(part):]):
+            score += 3
+    return score
+
+
+def _as_albums(rows: list[dict], query: str, limit: int) -> list[dict]:
+    words = album_index.words_of(query)
+    unique = {row["release_group_id"]: row for row in rows}
+    best = sorted(unique.values(), key=lambda row: -_score(row, words))[:limit]
+    return [
+        {
+            "title": row["title"],
+            "mbid": row["mbid"],
+            "release_group_id": row["release_group_id"],
+            "artist": row["artist"],
+            "date": _format_date(row),
+            "kinds": row["kinds"],
+        }
+        for row in best
+    ]
 
 
 def _split_query(query: str) -> list[tuple[str, str]]:
@@ -57,44 +171,33 @@ def _split_query(query: str) -> list[tuple[str, str]]:
     return searches
 
 
-def _search_mirror(query: str, limit: int) -> list[dict]:
-    if not musicbrainz_mirror.is_configured():
-        return []
+# On their own these fit hundreds of thousands of names, which is slow and says nothing.
+_LITTLE_WORDS = {"a", "an", "and", "in", "of", "the", "to"}
 
-    searches = _split_query(query)
-    try:
-        results = musicbrainz_mirror.search_albums(searches, limit)
-    except psycopg.Error as error:
-        logger.warning("Searching the MusicBrainz website, because the local database failed: %s", error)
-        return []
 
-    ranked = {}
-    for (title, artist), rows in zip(searches, results):
-        for row in rows:
-            score = math.log2(max(row["release_count"], 1)) + 2 * row["album"]
-            if title and _simplify(row["title"]) == _simplify(title):
-                score += 3
-            if artist and _simplify(row["artist"]) == _simplify(artist):
-                score += 3
-            previous = ranked.get(row["release_group_id"])
-            if previous is None or score > previous[0]:
-                ranked[row["release_group_id"]] = score, row
-    best = sorted(ranked.values(), key=lambda item: -item[0])[:limit]
+def _guess_splits(query: str) -> list[tuple[str, str]]:
+    """Every place where the title can end and the artist begin, or the other way around: "ok computer radiohead".
+
+    Artists with short names come first, because long queries may run out of time.
+    """
+    words = query.split()
+    guesses = []
+    for length in range(1, len(words)):
+        guesses.append((" ".join(words[:-length]), " ".join(words[-length:])))
+        guesses.append((" ".join(words[length:]), " ".join(words[:length])))
     return [
-        {
-            "title": row["title"],
-            "mbid": row["mbid"],
-            "release_group_id": row["release_group_id"],
-            "artist": row["artist"],
-            "date": _format_date(row),
-            "kinds": row["kinds"],
-        }
-        for _, row in best
+        guess for guess in guesses if not any(_LITTLE_WORDS.issuperset(part.lower().split()) for part in guess)
     ]
 
 
-def _simplify(title: str) -> str:
-    return re.sub("[’‘“”'\"]", "", title).replace("‐", "-").lower()
+def _search_mirror(query: str, limit: int, ticket: Ticket) -> list[dict]:
+    try:
+        results = musicbrainz_mirror.search_albums(_split_query(query), limit, _guess_splits(query), ticket)
+    except psycopg.Error as error:
+        if not ticket.is_cancelled:
+            logger.warning("Searching the MusicBrainz website, because the local database failed: %s", error)
+        return []
+    return [row for rows in results for row in rows]
 
 
 def _format_date(row) -> str:
@@ -106,8 +209,19 @@ def _format_date(row) -> str:
     return date
 
 
-@lru_cache(maxsize=512)
-def _search_website(query: str, limit: int) -> list[dict]:
+def _search_website(query: str, limit: int, ticket: Ticket) -> list[dict]:
+    key = "website-search-" + hashlib.sha256(f"{limit} {query}".encode()).hexdigest()
+    albums = cache.get(key)
+    if albums is None:
+        # It allows one request per second. Searches that were given up while they waited are skipped.
+        with _website_line:
+            ticket.check()
+            albums = _ask_website(query, limit)
+        cache.set(key, albums, 60 * 60)
+    return albums
+
+
+def _ask_website(query: str, limit: int) -> list[dict]:
     response = musicbrainzngs.search_release_groups(query=_website_query(query), limit=limit)
     albums = []
     for group in response.get("release-group-list", []):
