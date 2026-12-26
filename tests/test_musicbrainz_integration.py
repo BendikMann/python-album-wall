@@ -11,60 +11,90 @@ from django.test import SimpleTestCase, override_settings
 import music_brainz_integration
 
 
-def album(title, artist="Artist", **date):
+def album(title, artist="Artist", release_count=1, **date):
     row = {"title": title, "artist": artist, "mbid": str(uuid4()), "release_group_id": str(uuid4())}
+    row |= {"album": True, "release_count": release_count, "kinds": ["Album"]}
     return row | {"date_year": 1997, "date_month": 5, "date_day": 21} | date
 
 
-def website_album(title):
-    return {"id": str(uuid4()), "title": title, "date": "1997", "release-group": {"id": str(uuid4())}}
+def website_album(title, **values):
+    return {
+        "id": str(uuid4()), "title": title, "first-release-date": "1997", "primary-type": "Album",
+        "release-list": [{"id": "bootleg", "status": "Bootleg"}, {"id": "official", "status": "Official"}],
+    } | values
 
 
-@override_settings(MUSICBRAINZ_DATABASE="host=mirror")
-@patch("music_brainz_integration.musicbrainzngs.search_releases")
+@patch("music_brainz_integration.musicbrainzngs.search_release_groups")
 @patch("music_brainz_integration.musicbrainz_mirror.search_albums")
 class TestSearch(SimpleTestCase):
-    def test_uses_only_the_mirror_when_it_works(self, mirror, website):
-        mirror.return_value = [[album("OK Computer", "Radiohead"), album("Half", date_day=None), album("Year", date_month=None)]]
+    def setUp(self):
+        music_brainz_integration._search_website.cache_clear()
+        settings = override_settings(MUSICBRAINZ_DATABASE="host=mirror")
+        settings.enable()
+        self.addCleanup(settings.disable)
 
-        results = music_brainz_integration.search_album_titles("OK Computer")
+    def test_uses_only_the_mirror_when_it_finds_something(self, mirror, website):
+        mirror.return_value = [
+            [album("Day", release_count=9), album("Month", release_count=5, date_day=None), album("Year", date_month=None)], [],
+        ]
 
-        mirror.assert_called_once_with([("OK Computer", "")], 10)
+        results = music_brainz_integration.search_albums(" OK  Computer")
+
+        mirror.assert_called_once_with([("OK Computer", ""), ("", "OK Computer")], 24)
         website.assert_not_called()
         self.assertEqual([result["date"] for result in results], ["1997-05-21", "1997-05", "1997"])
 
-    def test_uses_the_website_when_the_mirror_fails(self, mirror, website):
-        for error in [psycopg.OperationalError("down"), psycopg.errors.QueryCanceled("too slow")]:
+    def test_uses_the_website_when_the_mirror_fails_or_finds_nothing(self, mirror, website):
+        website.return_value = {"release-group-list": [website_album("OK Computer")]}
+        for error in (psycopg.OperationalError("down"), psycopg.errors.QueryCanceled("too slow")):
             mirror.side_effect = error
-            website.return_value = {"release-list": [website_album("OK Computer")]}
-
             with self.assertLogs("music_brainz_integration", "WARNING"):
-                results = music_brainz_integration.search_album_titles("OK Computer")
+                results = music_brainz_integration.search_albums("OK Computer")
+            self.assertEqual([result["mbid"] for result in results], ["official"])
 
-            self.assertEqual([result["title"] for result in results], ["OK Computer"])
+        mirror.side_effect, mirror.return_value = None, [[], []]
+        self.assertEqual(len(music_brainz_integration.search_albums("radiohead ok comp")), 1)
 
-    @override_settings(MUSICBRAINZ_DATABASE="")
-    def test_uses_the_website_without_a_mirror(self, mirror, website):
-        website.return_value = {"release-list": [website_album("OK Computer")]}
+    def test_same_website_search_is_asked_once(self, mirror, website):
+        mirror.return_value = [[], []]
+        website.return_value = {"release-group-list": []}
 
-        self.assertEqual(len(music_brainz_integration.search_album_titles("OK Computer")), 1)
-        mirror.assert_not_called()
+        music_brainz_integration.search_albums("kid a")
+        music_brainz_integration.search_albums("kid  a ")
 
-    def test_by_inside_a_word_is_part_of_the_title(self, mirror, website):
-        mirror.return_value = [[]]
+        self.assertEqual(website.call_count, 1)
 
-        music_brainz_integration.search_album_titles("Baby")
+    def test_website_albums_without_a_year_or_a_release_are_left_out(self, mirror, website):
+        mirror.return_value = [[], []]
+        website.return_value = {"release-group-list": [
+            website_album("Undated", **{"first-release-date": ""}), website_album("Empty", **{"release-list": []}),
+        ]}
 
-        mirror.assert_called_once_with([("Baby", "")], 10)
+        self.assertEqual(music_brainz_integration.search_albums("x"), [])
+
+    def test_known_records_come_before_unknown_ones_with_the_same_name(self, mirror, website):
+        famous, tribute = album("OK Computer", "Radiohead", 39), album("Radiohead", "Various Artists", 1)
+        mirror.return_value = [[tribute], [famous]]
+
+        results = music_brainz_integration.search_albums("radiohead")
+
+        self.assertEqual([result["title"] for result in results], ["OK Computer", "Radiohead"])
 
     def test_by_can_be_part_of_the_title_or_come_before_the_artist(self, mirror, website):
         exact, tribute, by_artist = album("Stand by Me"), album("Stand by Me Tribute"), album("Stand", "Me")
-        mirror.return_value = [[tribute, exact], [by_artist]]
+        mirror.return_value = [[tribute, exact], [], [by_artist]]
 
-        results = music_brainz_integration.search_album_titles("stand by me")
+        results = music_brainz_integration.search_albums("stand by me")
 
-        mirror.assert_called_once_with([("stand by me", ""), ("stand", "me")], 10)
-        self.assertEqual([result["mbid"] for result in results], [exact["mbid"], by_artist["mbid"], tribute["mbid"]])
+        self.assertEqual(mirror.call_args.args[0][2], ("stand", "me"))
+        self.assertEqual(results[-1]["title"], "Stand by Me Tribute")
+
+    def test_what_people_type_can_not_break_the_website_query(self, mirror, website):
+        query = music_brainz_integration._website_query('AC/DC "back - björk')
+
+        self.assertEqual(query.count('"') % 2, 0)
+        self.assertIn("artistname:bjork*", query)
+        self.assertNotIn('"-"', query)
 
 
 class TestWebsiteLimits(SimpleTestCase):
@@ -75,7 +105,7 @@ class TestWebsiteLimits(SimpleTestCase):
         opener.side_effect = TimeoutError
 
         with self.assertRaises(musicbrainzngs.WebServiceError):
-            music_brainz_integration.search_album_titles("OK Computer")
+            music_brainz_integration.search_albums("OK Computer")
 
         self.assertEqual(opener.call_count, 3)
         self.assertEqual(opener.call_args.kwargs, {"timeout": 10})

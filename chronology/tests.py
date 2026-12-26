@@ -3,11 +3,13 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from musicbrainzngs import NetworkError
 
+from chronology.favorites import add_favorite
 from chronology.models import Album, FavoriteAlbum, PermanentAlbumError
 from chronology.testing import FakeMusicBrainz
 from music_brainz_integration import Release
@@ -55,95 +57,79 @@ class CoverArtViewTests(TestCase):
         self.assertEqual(get_image.call_count, 2)
 
 
-class AlbumSearchViewTests(FakeMusicBrainz, TestCase):
+def found(title="OK Computer", date="1997-05-21"):
+    return {
+        "title": title, "artist": "Radiohead", "date": date, "kinds": ["Album"],
+        "mbid": str(uuid4()), "release_group_id": str(uuid4()),
+    }
+
+
+class CrateTests(FakeMusicBrainz, TestCase):
     def setUp(self):
         super().setUp()
-        self.user = User.objects.create_user(username="tester", password="secret123")
-        self.client.login(username="tester", password="secret123")
+        self.user = User.objects.create_user(username="tester")
+        self.client.force_login(self.user)
 
-    @patch("chronology.views.search_album_titles")
-    def test_search_renders_results_and_selected_mbid(self, search_mock):
-        search_mock.return_value = [
-            {
-                "title": "OK Computer",
-                "mbid": "1234-abcd",
-                "artist": "Radiohead",
-                "date": "1997-05-21",
-            }
-        ]
+    def _save(self, user, title, group=None):
+        release, group = uuid4(), group or uuid4()
+        self.releases[release] = Release(str(release), title, "Artist", datetime(1997, 1, 1), str(group))
+        add_favorite(user, release, group)
+        return group
 
-        response = self.client.get(
-            reverse("album-search"),
-            {
-                "q": "OK Computer",
-                "selected_mbid": "1234-abcd",
-                "selected_title": "OK Computer",
-            },
-        )
+    def test_page_and_records_need_a_login(self):
+        self.client.logout()
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "OK Computer")
-        self.assertContains(response, "1234-abcd")
-        search_mock.assert_called_once_with("OK Computer")
+        self.assertEqual(self.client.get(reverse("album-search")).status_code, 302)
+        self.assertEqual(self.client.get(reverse("records-api"), {"q": "x"}).status_code, 401)
+        self.assertEqual(self.client.get(reverse("record-back", args=[uuid4()])).status_code, 401)
 
-    @patch("chronology.views.search_album_titles")
-    def test_search_shows_error_when_musicbrainz_is_unreachable(self, search_mock):
-        search_mock.side_effect = NetworkError("down")
+    @patch("chronology.crate.search_albums")
+    def test_found_records_have_a_cover_at_once(self, search):
+        search.return_value = [found(), found("Kid A", "2000"), found("<b>", "2003-06")]
 
-        response = self.client.get(reverse("album-search"), {"q": "OK Computer"})
+        response = self.client.get(reverse("records-api"), {"q": " radiohead "})
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "MusicBrainz search is temporarily unavailable.")
+        search.assert_called_once_with("radiohead", 24)
+        records = response.json()["records"]
+        self.assertEqual([record["released"] for record in records], ["1997-05-21", "2000-01-01", "2003-06-01"])
+        self.assertTrue(records[0]["front"].startswith("data:image/svg+xml;base64,"))
+        self.assertIn(records[0]["release_group"], records[0]["front_scan"])
+        self.assertIn("csrftoken", response.cookies)
 
-    @patch("chronology.views.search_album_titles", return_value=[])
-    def test_select_release_creates_favorite_album(self, search_mock):
-        release_id = uuid4()
-        release_group_id = uuid4()
+    @patch("chronology.crate.search_albums", side_effect=NetworkError("down"))
+    def test_search_says_when_musicbrainz_is_down(self, search):
+        response = self.client.get(reverse("records-api"), {"q": "x"})
 
-        response = self.client.post(
-            reverse("album-search"),
-            {
-                "q": "OK Computer",
-                "release_id": release_id,
-                "release_group_id": release_group_id,
-                "selected_title": "OK Computer (Deluxe)",
-            },
-            follow=True,
-        )
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("MusicBrainz", response.json()["error"])
 
-        saved_album = FavoriteAlbum.objects.get(author=self.user)
-        self.assertEqual(saved_album.release, release_id)
-        self.assertEqual(saved_album.release_group, release_group_id)
-        self.assertContains(response, "Album saved to your favorites.")
-        self.assertContains(response, "OK Computer (Deluxe)")
+    def test_before_a_search_the_crate_has_what_others_like_and_you_do_not_have(self):
+        ann, bo = (User.objects.create_user(username=name) for name in ("ann", "bo"))
+        mine = self._save(self.user, "Mine")
+        self._save(ann, "Mine", mine)
+        shared = self._save(ann, "Shared")
+        self._save(bo, "Shared", shared)
+        self._save(bo, "Only Bo")
 
-    @patch("chronology.views.search_album_titles", side_effect=NetworkError("down"))
-    def test_select_release_saves_when_musicbrainz_is_unreachable(self, search_mock):
-        response = self.client.post(
-            f"{reverse('album-search')}?q=OK+Computer",
-            {"q": "OK Computer", "release_id": uuid4(), "release_group_id": uuid4()},
-            follow=True,
-        )
+        records = self.client.get(reverse("records-api")).json()["records"]
 
-        self.assertEqual(FavoriteAlbum.objects.count(), 1)
-        self.assertContains(response, "Album saved to your favorites.")
+        self.assertEqual([record["title"] for record in records], ["Shared", "Only Bo"])
 
-    @patch("chronology.views.search_album_titles", return_value=[])
-    def test_select_release_with_invalid_ids_does_not_create_favorite(self, search_mock):
-        for release_id, release_group_id in (("not-a-uuid", uuid4()), (uuid4(), "")):
-            with self.subTest(release_id=release_id, release_group_id=release_group_id):
-                response = self.client.post(
-                    reverse("album-search"),
-                    {
-                        "q": "OK Computer",
-                        "release_id": release_id,
-                        "release_group_id": release_group_id,
-                    },
-                    follow=True,
-                )
+    @patch("chronology.editions.musicbrainzngs.get_release_by_id")
+    def test_back_has_the_track_list_and_is_kept(self, get_release):
+        cache.clear()
+        get_release.return_value = {"release": {
+            "title": "OK Computer", "medium-list": [{"format": "CD", "track-list": [{"number": "1", "title": "Airbag"}]}],
+        }}
+        address = reverse("record-back", args=[uuid4()])
 
-                self.assertEqual(FavoriteAlbum.objects.count(), 0)
-                self.assertContains(response, "Could not save album. Invalid album identifier.")
+        for _ in range(2):
+            self.assertContains(self.client.get(address), "Airbag")
+        self.assertEqual(get_release.call_count, 1)
+
+    @patch("chronology.editions.musicbrainzngs.get_release_by_id", side_effect=NetworkError("down"))
+    def test_back_is_tried_again_after_a_failure(self, get_release):
+        self.assertEqual(self.client.get(reverse("record-back", args=[uuid4()])).status_code, 503)
 
 
 class UserWallTests(FakeMusicBrainz, TestCase):

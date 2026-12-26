@@ -23,7 +23,7 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-Running the public site is described in `documentation/cloudflare.md`, and the JSON for the wall in `documentation/wall_api.md`.
+Adding albums is described in `documentation/crate.md`. Running the public site is described in `documentation/cloudflare.md`, and the JSON for the wall in `documentation/wall_api.md`.
 
 How walls work:
 

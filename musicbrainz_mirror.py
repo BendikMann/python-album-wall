@@ -23,15 +23,17 @@ SEARCH = """
 WITH hits AS (
     SELECT release_group.id, release_group.gid, release_group.name, artist_credit.name AS artist,
            lower(translate(release_group.name, '‐’‘“”''"', '-')) = lower(%(title_without_quotes)s) AS exact,
-           coalesce(release_group.type = 1, false) AS album,
+           coalesce(release_group.type = 1, false) AS album, release_group_primary_type.name::text AS primary_kind,
            release_group_meta.release_count, release_group_meta.first_release_date_year AS date_year,
            release_group_meta.first_release_date_month AS date_month, release_group_meta.first_release_date_day AS date_day
       FROM release_group
       JOIN artist_credit ON artist_credit.id = release_group.artist_credit
       JOIN release_group_meta ON release_group_meta.id = release_group.id
-     WHERE mb_simple_tsvector(release_group.name)
+      LEFT JOIN release_group_primary_type ON release_group_primary_type.id = release_group.type
+     WHERE release_group.type IS DISTINCT FROM 2 -- singles
+       AND (%(title)s = '' OR mb_simple_tsvector(release_group.name)
            @@ (plainto_tsquery('mb_simple', %(title)s) || plainto_tsquery('mb_simple', %(title_typographic)s)
-               || plainto_tsquery('mb_simple', %(title_without_quotes)s))
+               || plainto_tsquery('mb_simple', %(title_without_quotes)s)))
        AND (%(artist)s = '' OR mb_simple_tsvector(artist_credit.name)
            @@ (plainto_tsquery('mb_simple', %(artist)s) || plainto_tsquery('mb_simple', %(artist_typographic)s)
                || plainto_tsquery('mb_simple', %(artist_without_quotes)s)))
@@ -40,6 +42,12 @@ WITH hits AS (
     SELECT * FROM hits ORDER BY exact DESC, album DESC, release_count DESC, id LIMIT %(limit)s * 3
 )
 SELECT top.name AS title, top.artist, top.gid::text AS release_group_id, first.gid::text AS mbid,
+       top.album, top.release_count,
+       array_remove(top.primary_kind || ARRAY(
+           SELECT kind.name::text
+             FROM release_group_secondary_type_join AS link
+             JOIN release_group_secondary_type AS kind ON kind.id = link.secondary_type
+            WHERE link.release_group = top.id ORDER BY kind.id), NULL) AS kinds,
        coalesce(top.date_year, first.date_year) AS date_year,
        CASE WHEN top.date_year IS NULL THEN first.date_month ELSE top.date_month END AS date_month,
        CASE WHEN top.date_year IS NULL THEN first.date_day ELSE top.date_day END AS date_day
@@ -91,7 +99,7 @@ def _connect():
 
 
 def search_albums(searches, limit):
-    """Returns the rows for each (title, artist) in searches. The artist can be empty."""
+    """Returns the rows for each (title, artist) in searches. Either one can be empty."""
     with _connect() as connection:
         results = []
         for title, artist in searches:

@@ -1,6 +1,8 @@
 import datetime
 import logging
+import math
 import re
+import unicodedata
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -34,62 +36,65 @@ musicbrainzngs.musicbrainz._safe_read = _read_with_limits
 musicbrainzngs.set_useragent("Album-Wall", "0.1", 'Bendik.Mann@outlook.com')
 
 
+# Singles have no place on a wall of albums. Well known albums come first, and those have many releases.
+_ALBUMS = "-primarytype:single primarytype:album^4 releases:[8 TO *]^4 releases:[25 TO *]^8"
+
+
+def search_albums(query: str, limit=24) -> list[dict]:
+    """Finds albums by title, artist or both, also when the last word is not finished yet."""
+    query = " ".join(query.split())
+    if not query:
+        return []
+    # The mirror only knows whole words, and needs a "by" between the title and the artist.
+    return _search_mirror(query, limit) or _search_website(query, limit)
+
+
 def _split_query(query: str) -> list[tuple[str, str]]:
     """The ways to read a query, as (title, artist). "Stand by Me" can be a title, or a title and an artist."""
-    searches = [(query, "")]
+    searches = [(query, ""), ("", query)]
     if match := re.fullmatch(r"(.+)\s+by\s+(.+)", query, re.IGNORECASE):
         searches.append((match[1], match[2]))
     return searches
 
 
-def search_album_titles(query: str, limit=10):
-    query = query.strip()
-    if not query:
+def _search_mirror(query: str, limit: int) -> list[dict]:
+    if not musicbrainz_mirror.is_configured():
         return []
 
     searches = _split_query(query)
-    results = _search_mirror(searches, limit)
-    if results is None:
-        results = [_search_website(title, artist, limit) for title, artist in searches]
-
-    if len(results) == 1:
-        return results[0]
-
-    # An album with exactly this title comes first, then the title and artist, then everything else.
-    whole, split = results
-    exact = [album for album in whole if _simplify(album["title"]) == _simplify(query)]
-    merged = {album["mbid"]: album for album in exact + split + whole}
-    return list(merged.values())[:limit]
-
-
-def _simplify(title: str) -> str:
-    return re.sub("[’‘“”'\"]", "", title).replace("‐", "-").lower()
-
-
-def _search_mirror(searches, limit) -> Optional[list[list[dict]]]:
-    """Returns None when the website should be asked instead."""
-    if not musicbrainz_mirror.is_configured():
-        return None
-
     try:
         results = musicbrainz_mirror.search_albums(searches, limit)
     except psycopg.Error as error:
         logger.warning("Searching the MusicBrainz website, because the local database failed: %s", error)
-        return None
+        return []
 
+    ranked = {}
+    for (title, artist), rows in zip(searches, results):
+        for row in rows:
+            score = math.log2(max(row["release_count"], 1)) + 2 * row["album"]
+            if title and _simplify(row["title"]) == _simplify(title):
+                score += 3
+            if artist and _simplify(row["artist"]) == _simplify(artist):
+                score += 3
+            previous = ranked.get(row["release_group_id"])
+            if previous is None or score > previous[0]:
+                ranked[row["release_group_id"]] = score, row
+    best = sorted(ranked.values(), key=lambda item: -item[0])[:limit]
     return [
-        [
-            {
-                "title": row["title"],
-                "mbid": row["mbid"],
-                "release_group_id": row["release_group_id"],
-                "artist": row["artist"],
-                "date": _format_date(row),
-            }
-            for row in rows
-        ]
-        for rows in results
+        {
+            "title": row["title"],
+            "mbid": row["mbid"],
+            "release_group_id": row["release_group_id"],
+            "artist": row["artist"],
+            "date": _format_date(row),
+            "kinds": row["kinds"],
+        }
+        for _, row in best
     ]
+
+
+def _simplify(title: str) -> str:
+    return re.sub("[’‘“”'\"]", "", title).replace("‐", "-").lower()
 
 
 def _format_date(row) -> str:
@@ -101,28 +106,48 @@ def _format_date(row) -> str:
     return date
 
 
-def _search_website(title: str, artist: str, limit: int) -> list[dict]:
-    fields = {"release": title}
-    if artist:
-        fields["artist"] = artist
-    response = musicbrainzngs.search_releases(limit=limit, **fields)
-    releases = response.get("release-list", [])
+@lru_cache(maxsize=512)
+def _search_website(query: str, limit: int) -> list[dict]:
+    response = musicbrainzngs.search_release_groups(query=_website_query(query), limit=limit)
+    albums = []
+    for group in response.get("release-group-list", []):
+        releases = group.get("release-list", [])
+        date = group.get("first-release-date", "")
+        if not releases or not _parse_release_date(date):
+            continue
+        official = [release for release in releases if release.get("status") == "Official"]
+        albums.append({
+            "title": group.get("title", "Unknown title"),
+            "mbid": (official or releases)[0]["id"],
+            "release_group_id": group["id"],
+            "artist": group.get("artist-credit-phrase") or "Unknown artist",
+            "date": date,
+            "kinds": [
+                kind for kind in (group.get("primary-type"), *group.get("secondary-type-list", [])) if kind
+            ],
+        })
+    return albums
 
-    return [
-        {
-            "title": release.get("title", "Unknown title"),
-            "mbid": release.get("id", ""),
-            "release_group_id": release.get("release-group", {}).get("id", ""),
-            "artist": ", ".join(
-                credit.get("artist", {}).get("name", "")
-                for credit in release.get("artist-credit", [])
-                if isinstance(credit, dict)
-            ) or "Unknown artist",
-            "date": release.get("date", ""),
-        }
-        for release in releases
-        if release.get("id") and release.get("date")
-    ]
+
+def _website_query(query: str) -> str:
+    """Every word has to be in the title or in the artist's name."""
+    words = query.split()
+    parts = []
+    for number, word in enumerate(words, 1):
+        quoted = word.replace("\\", "").replace('"', "")
+        if not any(character.isalnum() for character in quoted):
+            continue
+        ways = [f'releasegroup:"{quoted}"', f'artistname:"{quoted}"']
+        if number == len(words) and quoted.isalnum():
+            # It may still be half a word. Unlike whole words, these are compared letter by letter.
+            start = "".join(
+                character for character in unicodedata.normalize("NFKD", quoted.lower())
+                if not unicodedata.combining(character)
+            )
+            ways += [f"releasegroup:{start}*", f"artistname:{start}*"]
+        required = "" if word.lower() == "by" else "+"
+        parts.append(f"{required}({' OR '.join(ways)})")
+    return " ".join([*parts, _ALBUMS])
 
 
 @dataclass
