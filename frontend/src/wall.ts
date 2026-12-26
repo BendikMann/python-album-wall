@@ -761,6 +761,7 @@ export class AlbumWall {
       this.wallDrift() + ((f.y[0] + f.y[1]) / 2) * TAN * D - (tall > 1.2 ? 0.09 : 0),
       z - D,
     );
+    const below = this.wallDrift() - TAN * D - 0.4; // under the bottom edge of the view
     const sway = this.calm.matches ? 0 : 1, away = Math.abs(Math.sin(this.yaw));
     sleeves.forEach((s, i) => {
       const d = i - at;
@@ -774,9 +775,9 @@ export class AlbumWall {
         s.goal.position.copy(center).add(new THREE.Vector3(s.jitter * 0.04 + d * 0.015, 0.13 * d + 0.05, -0.28 - d * 0.17 - away * 0.35));
         s.speed = 7;
       } else {
-        // Newer ones have been tipped forward, like flipping through a crate.
+        // Newer ones have been tipped forward, like flipping through a crate, and out of view: on upright screens the caption is there.
         s.goal.quaternion.setFromEuler(new THREE.Euler(1.32, 0, s.jitter * 0.05));
-        s.goal.position.copy(center).add(new THREE.Vector3(s.jitter * 0.05, -0.74 + d * 0.02, 0.32 + d * 0.03));
+        s.goal.position.copy(center).add(new THREE.Vector3(s.jitter * 0.05, Math.min(-0.74, below - center.y) + d * 0.02, 0.32 + d * 0.03));
         s.speed = 6;
       }
     });
