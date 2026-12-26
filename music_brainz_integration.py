@@ -131,6 +131,7 @@ class Release:
     title: str
     artist: str
     date: Optional[datetime.datetime]
+    release_group: Optional[str] = None
 
 
 def _parse_release_date(raw_date) -> Optional[datetime.datetime]:
@@ -216,6 +217,7 @@ def _get_from_mirror(mbids: list[UUID]) -> dict[UUID, Release]:
             row["title"],
             row["artist"],
             _parse_release_date(_format_date(row)) if row["date_year"] else None,
+            row["release_group_id"],
         )
         for row in rows
     }
@@ -242,6 +244,7 @@ def _get_from_website(mbid: UUID) -> Union[Release, None]:
         release.get("title", "Unknown title"),
         release.get("artist-credit-phrase", "N/A"),
         date,
+        release.get("release-group", {}).get("id"),
     )
 
 

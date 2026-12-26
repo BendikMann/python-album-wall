@@ -26,7 +26,7 @@
   {% endif %}
 
   {% if save_error %}
-    <p class="alert alert--error">Could not save album. Invalid album identifier.</p>
+    <p class="alert alert--error">Could not save album. {% if save_error == "no-year" %}MusicBrainz doesn't know which year it is from.{% else %}Invalid album identifier.{% endif %}</p>
   {% endif %}
 
   {% if query and not results and not error_message %}

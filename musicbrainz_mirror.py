@@ -59,6 +59,7 @@ SELECT top.name AS title, top.artist, top.gid::text AS release_group_id, first.g
 # Releases that were merged into another one keep their old id in release_gid_redirect.
 RELEASES = """
 SELECT wanted.gid AS requested, release.gid::text AS id, release.name AS title, artist_credit.name AS artist,
+       release_group.gid::text AS release_group_id,
        coalesce(release_group_meta.first_release_date_year, own.date_year) AS date_year,
        CASE WHEN release_group_meta.first_release_date_year IS NULL
             THEN own.date_month ELSE release_group_meta.first_release_date_month END AS date_month,
@@ -69,7 +70,8 @@ SELECT wanted.gid AS requested, release.gid::text AS id, release.name AS title, 
   LEFT JOIN release AS current ON current.gid = wanted.gid
   JOIN release ON release.id = coalesce(current.id, release_gid_redirect.new_id)
   JOIN artist_credit ON artist_credit.id = release.artist_credit
-  JOIN release_group_meta ON release_group_meta.id = release.release_group
+  JOIN release_group ON release_group.id = release.release_group
+  JOIN release_group_meta ON release_group_meta.id = release_group.id
   LEFT JOIN LATERAL (
     SELECT * FROM release_event
      WHERE release_event.release = release.id AND release_event.date_year IS NOT NULL

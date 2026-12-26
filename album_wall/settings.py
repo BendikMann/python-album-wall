@@ -11,12 +11,17 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
 
+from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Settings for this computer, such as passwords. Start from .env.example.
+load_dotenv(BASE_DIR / '.env')
 
 
 # Quick-start development settings - unsuitable for production
@@ -26,8 +31,12 @@ def _env_list(name):
     return [item.strip() for item in os.environ.get(name, '').split(',') if item.strip()]
 
 
-# Debug is on for local development. Set DJANGO_DEBUG=0 in production.
-DEBUG = os.environ.get('DJANGO_DEBUG', '1').strip().lower() in ('1', 'true', 'yes', 'on')
+# The public address, e.g. SITE_DOMAIN=albums.example.com. It sets everything that a site behind
+# Cloudflare Tunnel needs. The three settings below it are only for other setups.
+SITE_DOMAIN = os.environ.get('SITE_DOMAIN', '').strip().lower()
+
+# Debug is on for local development, and off for a site with a public address.
+DEBUG = os.environ.get('DJANGO_DEBUG', '0' if SITE_DOMAIN else '1').strip().lower() in ('1', 'true', 'yes', 'on')
 
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '')
 if not SECRET_KEY:
@@ -38,17 +47,24 @@ if not SECRET_KEY:
 
 # Comma separated, e.g. DJANGO_ALLOWED_HOSTS=example.com,www.example.com
 ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS')
+if SITE_DOMAIN:
+    ALLOWED_HOSTS += [SITE_DOMAIN, 'localhost', '127.0.0.1']
 
 # Comma separated, with the scheme, e.g. https://example.com
 CSRF_TRUSTED_ORIGINS = _env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+if SITE_DOMAIN:
+    CSRF_TRUSTED_ORIGINS.append(f'https://{SITE_DOMAIN}')
 
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 
 # Only turn this on behind a proxy that handles HTTPS and always sets this header, such as
 # Cloudflare Tunnel. Without it, links in emails start with http://.
-if os.environ.get('DJANGO_BEHIND_HTTPS_PROXY') == '1':
+if SITE_DOMAIN or os.environ.get('DJANGO_BEHIND_HTTPS_PROXY') == '1':
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Connects the site to its public address. Used by manage.py serve_public.
+CLOUDFLARE_TUNNEL_TOKEN = os.environ.get('CLOUDFLARE_TUNNEL_TOKEN', '')
 
 # Emails go through Cloudflare. The password is an API token with only the permission
 # "Email Sending: Edit". Without it, emails are printed to the console in development
@@ -59,7 +75,7 @@ EMAIL_USE_SSL = True
 EMAIL_HOST_USER = 'api_token'
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_PASSWORD', '')
 EMAIL_TIMEOUT = 15
-DEFAULT_FROM_EMAIL = os.environ.get('EMAIL_FROM', 'Album Wall <noreply@localhost>')
+DEFAULT_FROM_EMAIL = os.environ.get('EMAIL_FROM') or 'Album Wall <noreply@localhost>'
 
 if EMAIL_HOST_PASSWORD:
     EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
@@ -71,6 +87,16 @@ else:
 # Password reset emails sent per hour, to one address and in total.
 PASSWORD_RESETS_PER_ADDRESS = 3
 PASSWORD_RESETS_IN_TOTAL = 200
+
+
+# How long an album can be taken back after adding it. Then it stays on the wall for good.
+FAVORITE_UNDO_MINUTES = 10
+
+# Whether people without an account can see the wall of someone whose link they have.
+WALLS_ARE_PUBLIC = True
+
+# Details and scans of new albums load while people keep using the site. Tests wait for them.
+LOAD_ALBUMS_IN_BACKGROUND = 'test' not in sys.argv[1:2]
 
 
 # Application definition
@@ -103,6 +129,10 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+
+if not DEBUG:
+    # Without debug, Django doesn't serve static files itself.
+    MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
 
 ROOT_URLCONF = 'album_wall.urls'
 

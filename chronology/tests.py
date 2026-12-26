@@ -1,14 +1,17 @@
-from datetime import datetime, timezone
-from types import SimpleNamespace
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from musicbrainzngs import NetworkError
 
-from chronology.models import FavoriteAlbum
+from chronology.models import Album, FavoriteAlbum, PermanentAlbumError
+from chronology.testing import FakeMusicBrainz
+from music_brainz_integration import Release
+
 
 class HomeViewTests(TestCase):
     def test_homepage_renders_description_and_entry_links(self):
@@ -52,8 +55,9 @@ class CoverArtViewTests(TestCase):
         self.assertEqual(get_image.call_count, 2)
 
 
-class AlbumSearchViewTests(TestCase):
+class AlbumSearchViewTests(FakeMusicBrainz, TestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(username="tester", password="secret123")
         self.client.login(username="tester", password="secret123")
 
@@ -142,23 +146,12 @@ class AlbumSearchViewTests(TestCase):
                 self.assertContains(response, "Could not save album. Invalid album identifier.")
 
 
-class UserWallTests(TestCase):
+class UserWallTests(FakeMusicBrainz, TestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(username="tester")
         self.other = User.objects.create_user(username="other")
         self.client.force_login(self.user)
-
-        patcher = patch("chronology.favorites.get_release_information", side_effect=self._release)
-        self.release_mock = patcher.start()
-        self.addCleanup(patcher.stop)
-        self.releases = {}
-
-    def _release(self, release_id):
-        # Return the same object for each lookup, as the real cached function does.
-        return self.releases.setdefault(
-            release_id,
-            SimpleNamespace(id=str(release_id), title=f"Album {release_id}", date=datetime(2024, 1, 1)),
-        )
 
     def _save(self, user, release=None):
         return FavoriteAlbum.objects.create(author=user, release=release or uuid4(), release_group=uuid4())
@@ -200,12 +193,7 @@ class UserWallTests(TestCase):
         broken = self._save(self.user)
         working = self._save(self.user)
 
-        def lookup(release_id):
-            if release_id == broken.release:
-                raise NetworkError("down")
-            return self._release(release_id)
-
-        self.release_mock.side_effect = lookup
+        self.unavailable.add(broken.release)
 
         for url in (
             reverse("profile"),
@@ -219,8 +207,7 @@ class UserWallTests(TestCase):
                 self.assertContains(response, "Some albums could not be loaded from MusicBrainz.")
 
     def test_failed_lookup_does_not_claim_the_wall_is_empty(self):
-        self._save(self.user)
-        self.release_mock.side_effect = NetworkError("down")
+        self.unavailable.add(self._save(self.user).release)
 
         response = self.client.get(reverse("profile"))
 
@@ -228,7 +215,7 @@ class UserWallTests(TestCase):
 
     def test_history_keeps_each_date_when_an_album_is_saved_twice(self):
         release = uuid4()
-        dates = [datetime(2025, 5, 1, tzinfo=timezone.utc), datetime(2024, 5, 1, tzinfo=timezone.utc)]
+        dates = [datetime(2025, 5, 1, tzinfo=UTC), datetime(2024, 5, 1, tzinfo=UTC)]
         for date in dates:
             favorite = self._save(self.user, release)
             FavoriteAlbum.objects.filter(pk=favorite.pk).update(submission_date=date)
@@ -240,3 +227,134 @@ class UserWallTests(TestCase):
             with self.subTest(url=url):
                 response = self.client.get(url)
                 self.assertEqual([item["submission_date"] for item in response.context["releases"]], dates)
+
+
+class PermanentWallTests(FakeMusicBrainz, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.user = User.objects.create_user(username="tester")
+        self.client.force_login(self.user)
+
+    def _add(self, year=2024, minutes_ago=0, release_group=None):
+        release, group = uuid4(), release_group or uuid4()
+        self.releases[release] = Release(str(release), f"From {year}", "Artist", datetime(year, 3, 4), str(group))
+        response = self.client.post(
+            reverse("favorites-api"), {"release": release, "release_group": group}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 201)
+        FavoriteAlbum.objects.filter(pk=response.json()["id"]).update(
+            submission_date=timezone.now() - timedelta(minutes=minutes_ago)
+        )
+        return response.json()
+
+    def _wall(self):
+        return self.client.get(reverse("wall-api", args=["tester"])).json()
+
+    def test_newer_favorites_go_in_front_of_older_ones_from_the_same_year(self):
+        first, other_year, latest = self._add(1997, 90), self._add(1980, 60), self._add(1997, 30)
+
+        stacks = self._wall()["stacks"]
+
+        self.assertEqual([stack["year"] for stack in stacks], [1980, 1997])
+        self.assertEqual([album["id"] for album in stacks[1]["albums"]], [latest["id"], first["id"]])
+        self.assertEqual(stacks[0]["albums"][0]["id"], other_year["id"])
+
+    def test_album_can_be_taken_back_only_for_a_short_time(self):
+        new, old = self._add(), self._add(minutes_ago=11)
+        self.assertIsNotNone(new["undo_until"])
+
+        self.assertEqual(self.client.delete(reverse("favorite-api", args=[new["id"]])).status_code, 204)
+        response = self.client.delete(reverse("favorite-api", args=[old["id"]]))
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(list(FavoriteAlbum.objects.values_list("pk", flat=True)), [old["id"]])
+        self.assertIsNone(self._wall()["stacks"][0]["albums"][0]["undo_until"])
+
+    def test_nobody_can_take_back_an_album_of_someone_else(self):
+        album = self._add()
+        for user, status in ((User.objects.create_user(username="other"), 404), (None, 401)):
+            self.client.logout()
+            if user:
+                self.client.force_login(user)
+            self.assertEqual(self.client.delete(reverse("favorite-api", args=[album["id"]])).status_code, status)
+        self.assertEqual(FavoriteAlbum.objects.count(), 1)
+
+    def test_code_cannot_remove_or_change_albums_by_accident(self):
+        favorite = FavoriteAlbum.objects.get(pk=self._add(minutes_ago=11)["id"])
+
+        for change in (favorite.delete, favorite.save, FavoriteAlbum.objects.all().delete):
+            with self.assertRaises(PermanentAlbumError):
+                change()
+
+    def test_deleting_an_account_deletes_its_wall(self):
+        self._add(minutes_ago=11)
+
+        self.user.delete()
+
+        self.assertEqual(FavoriteAlbum.objects.count(), 0)
+
+    def test_year_stays_the_same_when_musicbrainz_changes(self):
+        album = self._add(1997)
+        self.releases[UUID(album["release"])].date = datetime(2001, 1, 1)
+
+        self.assertEqual([stack["year"] for stack in self._wall()["stacks"]], [1997])
+
+    def test_album_without_a_year_is_refused(self):
+        release = uuid4()
+        self.releases[release] = Release(str(release), "Undated", "Artist", None)
+
+        response = self.client.post(
+            reverse("favorites-api"), {"release": release, "release_group": uuid4()}, content_type="application/json"
+        )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(FavoriteAlbum.objects.count(), 0)
+
+    def test_album_saved_during_an_outage_gets_its_place_later(self):
+        release = uuid4()
+        self.unavailable.add(release)
+        body = {"release": release, "release_group": uuid4()}
+        self.client.post(reverse("favorites-api"), body, content_type="application/json")
+        self.assertEqual((self._wall()["stacks"], self._wall()["unplaced"]), ([], 1))
+
+        self.unavailable.clear()
+        Album.objects.update(last_failure=timezone.now() - timedelta(minutes=6))
+
+        self.assertEqual((len(self._wall()["stacks"]), self._wall()["unplaced"]), (1, 0))
+
+    def test_wrong_release_group_is_corrected(self):
+        release, group = uuid4(), uuid4()
+        self.releases[release] = Release(str(release), "Album", "Artist", datetime(2024, 1, 1), str(group))
+        body = {"release": release, "release_group": uuid4()}
+
+        self.client.post(reverse("favorites-api"), body, content_type="application/json")
+
+        self.assertEqual(FavoriteAlbum.objects.get().release_group, group)
+        self.assertEqual(Album.objects.get().release_group, group)
+
+    def test_wall_is_public_but_shows_nothing_private(self):
+        self.user.email = "private@example.com"
+        self.user.save()
+        self._add()
+        self.client.logout()
+
+        response = self.client.get(reverse("wall-api", args=["tester"]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "private@example.com")
+        self.assertFalse(response.json()["owner"]["is_you"])
+        self.assertIsNone(response.json()["stacks"][0]["albums"][0]["undo_until"])
+        with self.settings(WALLS_ARE_PUBLIC=False):
+            self.assertEqual(self.client.get(reverse("wall-api", args=["tester"])).status_code, 401)
+
+    def test_bad_requests_are_explained(self):
+        for body in ("", "[]", '{"release": 5, "release_group": 6}', '{"release": "x"}'):
+            response = self.client.post(reverse("favorites-api"), body, content_type="application/json")
+            self.assertEqual(response.status_code, 400, body)
+        self.assertEqual(self.client.get(reverse("wall-api", args=["nobody"])).status_code, 404)
+
+    def test_walls_from_before_albums_were_saved_still_load(self):
+        # As in the old database: a favorite, and nothing else.
+        FavoriteAlbum.objects.create(author=self.user, release=uuid4(), release_group=uuid4())
+
+        self.assertEqual(self._wall()["stacks"][0]["year"], 2024)

@@ -9,10 +9,11 @@ from django.test import Client, TestCase
 from django.test.utils import override_settings
 from django.urls import reverse
 from django.utils import timezone
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from chronology.models import FavoriteAlbum
+from chronology.testing import FakeMusicBrainz
+from music_brainz_integration import Release
 
 
 class AuthViewTests(TestCase):
@@ -175,22 +176,15 @@ class PasswordResetTests(TestCase):
         self.assertEqual([m.to[0] for m in mail.outbox], ["tester@example.com"] * 2 + ["other@example.com"])
 
 
-class ProfileViewTests(TestCase):
+class ProfileViewTests(FakeMusicBrainz, TestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(username="tester", password="secret123")
         self.client.login(username="tester", password="secret123")
-        self.release_titles = {}
 
-        self.release_info_patcher = patch("chronology.favorites.get_release_information", side_effect=self._fake_release_information)
-        self.release_info_patcher.start()
-        self.addCleanup(self.release_info_patcher.stop)
-
-    def _fake_release_information(self, release_id):
-        favorite = FavoriteAlbum.objects.get(author=self.user, release=release_id)
-        return SimpleNamespace(
-            id=str(favorite.release),
-            title=self.release_titles.get(str(favorite.release), "Unknown Favorite"),
-            date=None if self.release_titles.get(str(favorite.release)) == "Undated Favorite" else favorite.submission_date,
+    def _place(self, favorite, title, year):
+        self.releases[favorite.release] = Release(
+            str(favorite.release), title, "Artist", datetime(year, 1, 1) if year else None
         )
 
     def test_profile_shows_latest_favorite_album_for_each_year(self):
@@ -209,9 +203,9 @@ class ProfileViewTests(TestCase):
             release=uuid4(),
             release_group=uuid4(),
         )
-        self.release_titles[str(older_favorite.release)] = "Older Favorite"
-        self.release_titles[str(latest_favorite.release)] = "Latest Favorite"
-        self.release_titles[str(previous_year_favorite.release)] = "Previous Year Favorite"
+        self._place(older_favorite, "Older Favorite", 2025)
+        self._place(latest_favorite, "Latest Favorite", 2025)
+        self._place(previous_year_favorite, "Previous Year Favorite", 2024)
 
         FavoriteAlbum.objects.filter(pk=older_favorite.pk).update(
             submission_date=timezone.make_aware(datetime(2025, 1, 10, 12, 0, 0))
@@ -249,8 +243,8 @@ class ProfileViewTests(TestCase):
             release=uuid4(),
             release_group=uuid4(),
         )
-        self.release_titles[str(undated_favorite.release)] = "Undated Favorite"
-        self.release_titles[str(dated_favorite.release)] = "Dated Favorite"
+        self._place(undated_favorite, "Undated Favorite", None)
+        self._place(dated_favorite, "Dated Favorite", 2025)
 
         FavoriteAlbum.objects.filter(pk=undated_favorite.pk).update(
             submission_date=timezone.make_aware(datetime(2025, 2, 10, 12, 0, 0))
@@ -271,7 +265,7 @@ class ProfileViewTests(TestCase):
             release=uuid4(),
             release_group=uuid4(),
         )
-        self.release_titles[str(favorite.release)] = "Favorite in 2025"
+        self._place(favorite, "Favorite in 2025", 2025)
         FavoriteAlbum.objects.filter(pk=favorite.pk).update(
             submission_date=timezone.make_aware(datetime(2025, 6, 1, 9, 0, 0))
         )
@@ -297,9 +291,9 @@ class ProfileViewTests(TestCase):
             release=uuid4(),
             release_group=uuid4(),
         )
-        self.release_titles[str(first.release)] = "First 2025"
-        self.release_titles[str(latest.release)] = "Latest 2025"
-        self.release_titles[str(other_year.release)] = "Other Year"
+        self._place(first, "First 2025", 2025)
+        self._place(latest, "Latest 2025", 2025)
+        self._place(other_year, "Other Year", 2024)
 
         FavoriteAlbum.objects.filter(pk=first.pk).update(
             submission_date=timezone.make_aware(datetime(2025, 1, 10, 12, 0, 0))

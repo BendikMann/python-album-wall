@@ -3,9 +3,9 @@ from django.urls import reverse
 
 from accounts.usernames import needs_username
 
-# "album-cover" is also exempt because reading the user would stop covers from being
+# The images are also exempt because reading the user would stop covers from being
 # cached once for everyone.
-EXEMPT_URL_NAMES = {"choose-username", "logout", "album-cover"}
+EXEMPT_URL_NAMES = {"choose-username", "logout", "album-cover", "album-art", "wall-api"}
 
 
 class ChooseUsernameMiddleware:
