@@ -19,7 +19,7 @@ export async function printPart(album: Album, part: Part, size: number, disc = 0
   const image = picture && (await loadPicture(picture, size));
   if (image) g.drawImage(image, 0, 0, 1000, 1000);
   else await paint(g, album, part, disc);
-  if (part !== "label") wear(g, album, part);
+  if (part !== "label") wear(g, album, part, !!image && picture?.source === "scan");
   return canvas;
 }
 
@@ -163,9 +163,9 @@ async function artwork(g: G, album: Album) {
 }
 
 /** Shelf wear: a ring where the record pressed, rubbed edges, soft corners and paper grain. */
-function wear(g: G, album: Album, part: Part) {
+function wear(g: G, album: Album, part: Part, scanned: boolean) {
   const seed = hash(album.title + part + "wear"), random = rng(seed);
-  const age = part.startsWith("inside") ? 0.25 : Math.min(1, 0.45 + (2026 - album.year) * 0.05);
+  const age = part.startsWith("inside") ? 0.25 : Math.min(1, 0.45 + (2026 - album.year) * 0.05) * (scanned ? 0.5 : 1); // scans bring wear of their own
   g.save();
   g.globalCompositeOperation = "screen";
   g.lineCap = "round";

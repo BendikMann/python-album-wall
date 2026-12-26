@@ -226,6 +226,7 @@ export class AlbumWall {
     const height = this.layout.ledges.length * PITCH;
     this.extensionRoot = this.extension.build({ height, style: this.style });
     this.extensionRoot.position.x = this.layout.right + PITCH * 1.85;
+    this.extensionRoot.visible = this.mode === "wall";
     this.scene.add(this.extensionRoot);
   }
 
@@ -238,7 +239,7 @@ export class AlbumWall {
     this.camera.updateProjectionMatrix();
     if (first || wasPortrait !== this.camera.aspect < 1) this.arrange();
     const half = this.wallDistance() * TAN * this.camera.aspect;
-    const low = this.layout.left - 0.95 + half, high = this.layout.right + PITCH * 1.85 + (this.extension?.width ?? 0) - half;
+    const low = this.layout.left - 0.95 + half, high = this.layout.right + PITCH * 1.85 + (this.mode === "wall" ? this.extension?.width ?? 0 : 0) - half;
     const mid = (low + high) / 2;
     this.range = low < high ? [low, high] : [mid, mid];
     this.scrollGoal = clamp(this.scrollGoal, ...this.range);
@@ -303,6 +304,9 @@ export class AlbumWall {
     this.stir();
     this.putBack();
     this.mode = mode;
+    // On display, the wall is only its owner's records.
+    if (this.extensionRoot) this.extensionRoot.visible = mode === "wall";
+    this.resize();
     this.hover = -1;
     this.steppedBack = false;
     this.tour = { step: 0, wait: 6, direction: this.scroll > (this.range[0] + this.range[1]) / 2 ? -1 : 1, last: -1 };

@@ -96,6 +96,17 @@ async function start() {
     for (const b of picker.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.style === id));
   }
 
+  /** After a reload, shows again that the newest album can still be taken back. */
+  async function offerUndo(crate: string) {
+    if (!data.owner.is_you || !data.stacks.some((s) => s.albums.some((a) => a.undo_until))) return;
+    const module = await import(/* @vite-ignore */ crate);
+    const style = document.createElement("link");
+    style.rel = "stylesheet";
+    style.href = new URL("crate.css", new URL(crate, location.href)).href;
+    await new Promise((done) => { style.onload = style.onerror = done; document.head.append(style); });
+    await module.offerUndo?.(forCrate);
+  }
+
   let holding: Held | null = null;
   function showHeld(held: Held | null) {
     const from = holding;
@@ -153,17 +164,16 @@ async function start() {
   click("newer", () => wall.flip(-1));
   click("putback", () => wall.putBack());
   click("back", stepBack);
+  const forCrate = {
+    data: () => wall.contents,
+    slot: (year: number) => wall.slot(year),
+    add: (album: Album) => wall.add(album),
+    remove: (id: number) => wall.remove(id),
+  };
   click("add", async () => {
     if (!crate) return location.assign(add!);
     const { openCrate } = await import(/* @vite-ignore */ crate);
-    openCrate({
-      wall: {
-        data: () => wall.contents,
-        slot: (year: number) => wall.slot(year),
-        add: (album: Album) => wall.add(album),
-        remove: (id: number) => wall.remove(id),
-      },
-    });
+    openCrate({ wall: forCrate });
   });
   click("show", () => display("display"));
   const share = sharing(wall, !!src);
@@ -226,6 +236,7 @@ async function start() {
   const record = Number(new URLSearchParams(location.search).get("record"));
   if (record && asked.mode === "wall") wall.open(record);
   if (src) keepUp(wall, asked.style, paint);
+  if (crate) offerUndo(crate).catch(() => {}); // without the tag, the wall still works
   await latecomers(wall);
 }
 
