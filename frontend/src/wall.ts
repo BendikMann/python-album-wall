@@ -1,0 +1,496 @@
+import * as THREE from "three";
+import type { Album, Wall } from "./data";
+import { reflections, room } from "./light";
+import { clamp } from "./noise";
+import { disposeRoom, ownerSign, styles, type Layout, type RoomStyle } from "./rooms";
+import { setAnisotropy, Sleeve } from "./sleeve";
+
+export type Mode = "wall" | "display" | "still";
+export interface Held { album: Album; place: number; count: number; next?: Album; open: boolean; pulled: boolean }
+export interface WallEvents {
+  held(held: Held | null): void;
+  exitDisplay(): void;
+}
+interface Stack3D { year: number; sleeves: Sleeve[]; x: number; y: number }
+
+const PITCH = 1.42, FOV = 34, TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
+
+export class AlbumWall {
+  readonly stacks: Stack3D[] = [];
+  mode: Mode = "wall";
+  steppedBack = false;
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 80);
+  private key = new THREE.DirectionalLight();
+  private style: RoomStyle = styles[0];
+  private layout!: Layout;
+  private roomGroup?: THREE.Group;
+  private dust: THREE.Points;
+  private scroll = 0;
+  private scrollGoal = 0;
+  private velocity = 0;
+  private range: [number, number] = [0, 0];
+  private back = 0;
+  private hover = -1;
+  private held: { stack: number; at: number } | null = null;
+  private yaw = 0;
+  private yawGoal = 0;
+  private pitch = 0;
+  private pointer = new THREE.Vector2();
+  private look = new THREE.Vector2();
+  private drag: { x: number; y: number; moved: number; yaw: number; time: number } | null = null;
+  private dim = 0;
+  private pendingStyle: RoomStyle | null = null;
+  private time = 0;
+  private lastFrame = 0;
+  private lastTouch = 0;
+  private tour = { step: 0, wait: 8, direction: -1, last: -1 };
+  private slow = 0;
+  private ray = new THREE.Raycaster();
+  private calm = matchMedia("(prefers-reduced-motion: reduce)");
+  private frame = 0;
+
+  constructor(private canvas: HTMLCanvasElement, private data: Wall, private on: WallEvents) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    setAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
+
+    this.key.castShadow = true;
+    this.key.shadow.mapSize.set(2048, 2048);
+    this.key.shadow.radius = 3.5;
+    this.key.shadow.bias = -0.0004;
+    this.key.shadow.normalBias = 0.006;
+    this.scene.add(this.key, this.key.target);
+
+    for (const stack of data.stacks) {
+      const sleeves = stack.albums.map((album, place) => new Sleeve(album, place));
+      // Until its cover is printed, a sleeve waits off the wall.
+      for (const s of sleeves) s.root.visible = false;
+      this.scene.add(...sleeves.map((s) => s.root));
+      this.stacks.push({ year: stack.year, sleeves, x: 0, y: 0 });
+    }
+
+    const n = 130, spots = new Float32Array(n * 3);
+    for (let i = 0; i < spots.length; i++) spots[i] = Math.random();
+    const motes = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(spots, 3));
+    this.dust = new THREE.Points(motes, new THREE.PointsMaterial({ size: 0.011, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.dust.frustumCulled = false;
+    this.scene.add(this.dust);
+    this.listen();
+  }
+
+  // ---- Setting up -------------------------------------------------------------------------
+
+  /** Builds the room and hangs the sleeves, the ones in view first. */
+  async start(styleId: string) {
+    this.style = styles.find((s) => s.id === styleId) ?? styles[0];
+    this.resize();
+    // Open on the newest stacks, with room to walk on to the owner's name.
+    const half = this.wallDistance() * TAN * this.camera.aspect;
+    this.scroll = this.scrollGoal = clamp(this.layout.right + 0.8 - Math.max(0.8, half), ...this.range);
+    this.placeCamera(0);
+    this.lastFrame = performance.now();
+    this.frame = requestAnimationFrame(this.tick);
+    const order = this.stacks.flatMap((s) => s.sleeves.map((sleeve) => ({ s, sleeve })))
+      .sort((a, b) => Math.abs(a.s.x - this.scroll) + a.sleeve.place * 0.2 - Math.abs(b.s.x - this.scroll) - b.sleeve.place * 0.2);
+    for (const { s, sleeve } of order) {
+      await sleeve.printFront(640);
+      this.wallPose(s, sleeve);
+      sleeve.root.position.copy(sleeve.goal.position).add(new THREE.Vector3(0, 0.22, 0.5));
+      sleeve.root.quaternion.copy(sleeve.goal.quaternion);
+      sleeve.root.visible = true;
+      await new Promise((r) => setTimeout(r));
+    }
+  }
+
+  get styleId() { return (this.pendingStyle ?? this.style).id; }
+  setStyle(id: string) {
+    const next = styles.find((s) => s.id === id);
+    if (next && next !== this.style) this.pendingStyle = next; // the lights go down first
+    else this.pendingStyle = null;
+  }
+
+  /** Takes a newer copy of the same wall, for covers that arrived after it was first drawn. */
+  async refresh(data: Wall) {
+    const fresh = new Map(data.stacks.flatMap((s) => s.albums).map((a) => [a.id, a]));
+    for (const sleeve of this.stacks.flatMap((s) => s.sleeves)) {
+      const album = fresh.get(sleeve.album.id), before = sleeve.album.art.front?.small;
+      if (!album || sleeve.inHand) continue;
+      sleeve.album = album;
+      if (album.art.front?.small !== before) await sleeve.printFront(640);
+    }
+  }
+
+  private arrange() {
+    const portrait = this.camera.aspect < 1;
+    const rows = Math.min(portrait ? this.style.portraitRows : this.style.landscapeRows, Math.max(1, this.stacks.length));
+    const columns = Math.ceil(this.stacks.length / rows);
+    const pitchY = this.style.id === "bar" ? 1.86 : 1.44;
+    const ledges = Array.from({ length: rows }, (_, r) => ((rows - 1) / 2 - r) * pitchY - 0.5);
+    this.stacks.forEach((s, i) => { s.x = Math.floor(i / rows) * PITCH; s.y = ledges[i % rows]; });
+    this.layout = { columns, pitch: PITCH, ledges, left: 0, right: Math.max(0, columns - 1) * PITCH, places: this.stacks.map(({ year, x, y }) => ({ year, x, y })) };
+
+    if (this.roomGroup) { this.scene.remove(this.roomGroup); disposeRoom(this.roomGroup); }
+    this.roomGroup = this.style.build(this.layout);
+    const { username, is_you } = this.data.owner, years = this.stacks.map((s) => s.year);
+    const span = years.length ? `${years[0]} to ${years[years.length - 1]}` : "Waiting for the first record";
+    const name = username === "Sample" ? "Sample" : is_you ? "Your" : `${username}’s`;
+    this.roomGroup.add(ownerSign(this.style, [name, "records", span], this.layout.right + PITCH * 1.22, 0.1));
+    this.scene.add(this.roomGroup);
+
+    this.scene.environment?.dispose();
+    this.scene.environment = reflections(this.renderer, this.style.panels, this.style.ambient);
+    this.scene.environmentIntensity = this.style.id === "loft" ? 0.75 : 0.8;
+    this.scene.background = new THREE.Color(this.style.ambient);
+    this.key.color.set(this.style.key.color);
+    this.key.intensity = this.style.key.power;
+    this.renderer.toneMappingExposure = this.style.exposure;
+    (this.dust.material as THREE.PointsMaterial).color.set(this.style.dust);
+    for (const s of this.stacks) for (const sleeve of s.sleeves) this.wallPose(s, sleeve);
+  }
+
+  resize() {
+    const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
+    const wasPortrait = this.camera.aspect < 1, first = !this.roomGroup;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    if (first || wasPortrait !== this.camera.aspect < 1) this.arrange();
+    const half = this.wallDistance() * TAN * this.camera.aspect;
+    const low = this.layout.left - 0.95 + half, high = this.layout.right + PITCH * 1.85 - half;
+    const mid = (low + high) / 2;
+    this.range = low < high ? [low, high] : [mid, mid];
+    this.scrollGoal = clamp(this.scrollGoal, ...this.range);
+  }
+
+  // ---- What people can do -----------------------------------------------------------------
+
+  /** Walks to a stack without taking it down. */
+  lookAt(stack: number) {
+    this.hover = stack;
+    if (!this.steppedBack) this.scrollGoal = clamp(this.stacks[stack].x, ...this.range);
+    this.velocity = 0;
+  }
+  walk(columns: number) { this.velocity = 0; this.scrollGoal = clamp(this.scrollGoal + columns * PITCH, ...this.range); }
+
+  take(stack: number, at = 0) {
+    if (!this.stacks[stack]?.sleeves[at]) return;
+    if (this.held && this.held.stack !== stack) this.putBack();
+    this.held = { stack, at };
+    this.hover = -1;
+    this.yaw = this.yawGoal = this.pitch = 0;
+    this.stacks[stack].sleeves[at].pickUp();
+    this.tell();
+  }
+  putBack() {
+    if (!this.held) return;
+    for (const s of this.stacks[this.held.stack].sleeves) s.putDown();
+    this.held = null;
+    this.tell();
+  }
+  /** Flips through the stack: 1 is one older, -1 one newer. */
+  flip(step: number) {
+    if (!this.held) return;
+    const { stack, at } = this.held, to = at + step;
+    if (!this.stacks[stack].sleeves[to]) return;
+    this.stacks[stack].sleeves[at].putDown();
+    this.take(stack, to);
+  }
+  turnOver() { this.yawGoal += Math.PI; }
+  toggleOpen() {
+    const s = this.current();
+    if (!s?.album.gatefold) return;
+    s.open = !s.open;
+    this.faceFront();
+    this.tell();
+  }
+  toggleRecord() {
+    const s = this.current();
+    if (!s) return;
+    s.pulled = !s.pulled;
+    this.tell();
+  }
+  setMode(mode: Mode) {
+    this.putBack();
+    this.mode = mode;
+    this.hover = -1;
+    this.steppedBack = false;
+    this.tour = { step: 0, wait: 6, direction: this.scroll > (this.range[0] + this.range[1]) / 2 ? -1 : 1, last: -1 };
+  }
+  private faceFront() { this.yawGoal = Math.round(this.yawGoal / (Math.PI * 2)) * Math.PI * 2; }
+  private current() { return this.held && this.stacks[this.held.stack].sleeves[this.held.at]; }
+  private tell() {
+    const s = this.current();
+    if (!s || !this.held) return this.on.held(null);
+    const { sleeves } = this.stacks[this.held.stack];
+    this.on.held({ album: s.album, place: s.place, count: sleeves.length, next: sleeves[s.place - 1]?.album, open: s.open, pulled: s.pulled });
+  }
+
+  // ---- Pointer ----------------------------------------------------------------------------
+
+  private listen() {
+    const c = this.canvas;
+    const at = (e: PointerEvent) => {
+      const r = c.getBoundingClientRect();
+      this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
+    };
+    c.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      at(e);
+      if (this.mode !== "wall") return this.on.exitDisplay();
+      c.setPointerCapture(e.pointerId);
+      this.drag = { x: e.clientX, y: e.clientY, moved: 0, yaw: this.yawGoal, time: performance.now() };
+      this.velocity = 0;
+    });
+    c.addEventListener("pointermove", (e) => {
+      at(e);
+      this.lastTouch = performance.now();
+      if (this.mode !== "wall") return;
+      const d = this.drag;
+      if (!d) {
+        if (e.pointerType === "mouse") {
+          const hit = this.pick();
+          if (!this.held) this.hover = hit ? this.stackOf(hit) : -1;
+          c.style.cursor = hit ? "pointer" : this.held ? "default" : "grab";
+        }
+        return;
+      }
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      d.moved += Math.abs(dx) + Math.abs(dy);
+      if (d.moved > 6) {
+        if (this.held) {
+          this.yawGoal += dx * 0.0085;
+          this.pitch = clamp(this.pitch + dy * 0.006, -0.75, 0.75);
+        } else {
+          const units = (2 * this.camera.position.z * TAN * this.camera.aspect) / c.clientWidth, now = performance.now();
+          this.scrollGoal = clamp(this.scrollGoal - dx * units, ...this.range);
+          this.velocity = (-dx * units) / Math.max(0.008, (now - d.time) / 1000);
+          d.time = now;
+          this.hover = -1;
+        }
+      }
+      d.x = e.clientX; d.y = e.clientY;
+    });
+    const up = (e: PointerEvent) => {
+      const d = this.drag;
+      this.drag = null;
+      if (!d) return;
+      if (d.moved > 6) {
+        if (this.held) { // A good push turns it over; a nudge falls back.
+          const turned = (this.yawGoal - d.yaw) / Math.PI;
+          this.yawGoal = d.yaw + Math.sign(turned) * Math.floor(Math.abs(turned) + 0.78) * Math.PI; this.pitch = 0; }
+        else if (performance.now() - d.time > 90) this.velocity = 0;
+        return;
+      }
+      if (e.type === "pointercancel") return;
+      const hit = this.pick();
+      if (!this.held) { if (hit) this.take(this.stackOf(hit)); return; }
+      if (!hit || this.stackOf(hit) !== this.held.stack) this.putBack();
+      else if (hit === this.current()) this.turnOver();
+      else this.flip(hit.place > this.held.at ? 1 : -1);
+    };
+    c.addEventListener("pointerup", up);
+    c.addEventListener("pointercancel", up);
+    c.addEventListener("pointerleave", () => { if (!this.held) this.hover = -1; });
+    let settled = 0;
+    c.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (this.mode !== "wall") return;
+      const amount = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (this.held) {
+        if (performance.now() - settled < 420 || Math.abs(amount) < 8) return;
+        settled = performance.now();
+        this.flip(amount > 0 ? 1 : -1);
+      } else { this.velocity = 0; this.scrollGoal = clamp(this.scrollGoal + amount * 0.0042, ...this.range); }
+    }, { passive: false });
+  }
+
+  private pick(): Sleeve | null {
+    this.ray.setFromCamera(this.pointer, this.camera);
+    const roots = this.held ? this.stacks[this.held.stack].sleeves : this.stacks.flatMap((s) => s.sleeves);
+    const hit = this.ray.intersectObjects(roots.filter((s) => s.root.visible).map((s) => s.root), true).find((h) => {
+      for (let o: THREE.Object3D | null = h.object; o; o = o.parent) if (!o.visible) return false;
+      return true;
+    });
+    for (let o = hit?.object ?? null; o; o = o.parent) if (o.userData.sleeve) return o.userData.sleeve;
+    return null;
+  }
+  private stackOf(sleeve: Sleeve) { return this.stacks.findIndex((s) => s.sleeves.includes(sleeve)); }
+
+  // ---- Each frame -------------------------------------------------------------------------
+
+  private wallDistance() {
+    const rows = this.layout.ledges.length, pitchY = this.style.id === "bar" ? 1.86 : 1.44;
+    const height = rows * pitchY + (this.style.id === "bar" ? 0.72 : 0.86) + (this.camera.aspect < 1 ? 0.45 : 0);
+    return height / 2 / TAN;
+  }
+  private wallDrift() { return (this.style.id === "bar" ? 0.2 : 0) - (this.camera.aspect < 1 ? 0.18 : 0); } // aim a little high, to show the lamps
+
+  /** The part of the view a held album may fill, leaving room for its caption. */
+  private frameFor() {
+    const wide = this.camera.aspect >= 1.15;
+    if (this.mode !== "wall") return { x: [-0.9, 0.9], y: [-0.72, 0.86] };
+    return wide ? { x: [-0.34, 0.95], y: [-0.86, 0.88] } : { x: [-0.93, 0.93], y: [-0.36, 0.9] };
+  }
+
+  private wallPose(stack: Stack3D, sleeve: Sleeve) {
+    const i = sleeve.place, raised = this.stacks[this.hover] === stack && !this.held;
+    const lean = 0.1 + i * 0.004;
+    const aside = i ? (i % 2 ? 1 : -1) * (0.045 + Math.ceil(i / 2) * 0.035) + sleeve.jitter * 0.012 : sleeve.jitter * 0.01;
+    const fan = raised ? 1.55 : 1;
+    const q = sleeve.goal.quaternion.setFromEuler(new THREE.Euler(-lean + (raised && !i ? 0.055 : 0), 0, sleeve.jitter * (i ? 0.022 : 0.006) - (i ? aside * 0.1 : 0)));
+    sleeve.goal.position.set(0, 0.5, 0).applyQuaternion(q)
+      .add(new THREE.Vector3(stack.x + aside * fan, stack.y + (raised && !i ? 0.02 : 0), Math.max(0.035, 0.175 - i * 0.026) + (raised && !i ? 0.05 : 0)));
+    sleeve.speed = 6;
+  }
+
+  private placeHeld() {
+    const { stack, at } = this.held!, { sleeves } = this.stacks[stack], active = sleeves[at];
+    const f = this.frameFor(), a = this.camera.aspect, e = active.extent();
+    const tall = active.open || sleeves.length === 1 ? 1.14 : 1.36;
+    const D = Math.max(tall / ((f.y[1] - f.y[0]) * TAN), (e.width * 1.1) / ((f.x[1] - f.x[0]) * a * TAN));
+    const z = Math.max(this.wallDistance(), D + 1.9);
+    const center = new THREE.Vector3(
+      this.scroll + ((f.x[0] + f.x[1]) / 2) * TAN * a * D,
+      this.wallDrift() + ((f.y[0] + f.y[1]) / 2) * TAN * D - (tall > 1.2 ? 0.09 : 0),
+      z - D,
+    );
+    const sway = this.calm.matches ? 0 : 1, away = Math.abs(Math.sin(this.yaw));
+    sleeves.forEach((s, i) => {
+      const d = i - at;
+      if (d === 0) {
+        const q = s.goal.quaternion.setFromEuler(new THREE.Euler(this.pitch - this.look.y * 0.06 * sway, this.yaw + this.look.x * 0.13 * sway, 0, "XYZ"));
+        s.goal.position.set(-e.center, 0, 0).applyQuaternion(q).add(center);
+        s.speed = 9;
+      } else if (d > 0) {
+        // Older ones stand behind, stepping up and back.
+        s.goal.quaternion.setFromEuler(new THREE.Euler(-0.1, 0, s.jitter * 0.025));
+        s.goal.position.copy(center).add(new THREE.Vector3(s.jitter * 0.04 + d * 0.015, 0.13 * d + 0.05, -0.28 - d * 0.17 - away * 0.35));
+        s.speed = 7;
+      } else {
+        // Newer ones have been tipped forward, like flipping through a crate.
+        s.goal.quaternion.setFromEuler(new THREE.Euler(1.32, 0, s.jitter * 0.05));
+        s.goal.position.copy(center).add(new THREE.Vector3(s.jitter * 0.05, -0.74 + d * 0.02, 0.32 + d * 0.03));
+        s.speed = 6;
+      }
+    });
+    return z;
+  }
+
+  private placeCamera(dt: number) {
+    const whole = Math.max(this.wallDistance(), ((this.layout.right - this.layout.left) / 2 + PITCH * 1.65) / (TAN * this.camera.aspect));
+    const z = this.held ? this.placeHeld() : THREE.MathUtils.lerp(this.wallDistance(), whole, this.back);
+    const middle = this.layout.right / 2 + PITCH * 0.7;
+    const x = THREE.MathUtils.lerp(this.scroll, middle, this.held ? 0 : this.back);
+    const sway = this.calm.matches || this.mode === "still" ? 0 : this.held ? 0.25 : 1;
+    const c = this.camera, ease = dt ? 1 - Math.exp(-5 * dt) : 1;
+    c.position.lerp(new THREE.Vector3(x + this.look.x * 0.2 * sway, this.wallDrift() + this.look.y * 0.1 * sway, z), ease);
+    const turn = this.held ? 0 : clamp((this.scrollGoal - this.scroll) * -0.05, -0.12, 0.12) + this.look.x * 0.03 * sway;
+    c.rotation.set(-this.look.y * 0.018 * sway, THREE.MathUtils.lerp(c.rotation.y, turn, ease), 0);
+
+    // The lamp that casts shadows follows the viewer, in steps so shadows don't shimmer.
+    const wide = Math.max(3, c.position.z * TAN * c.aspect) + 1.5, high = Math.max(2.6, c.position.z * TAN + 0.8);
+    const s = this.key.shadow.camera, texel = (wide * 2) / 2048, snapped = Math.round(c.position.x / texel) * texel;
+    s.left = -wide; s.right = wide; s.top = high; s.bottom = -high; s.near = 1; s.far = 26;
+    s.updateProjectionMatrix();
+    this.key.target.position.set(snapped, 0, 0);
+    this.key.position.set(...this.style.key.from).normalize().multiplyScalar(14).add(this.key.target.position);
+  }
+
+  /** Display mode: walk slowly, and now and then take a record down to look at it. */
+  private runTour(dt: number) {
+    const t = this.tour, s = this.current();
+    t.wait -= dt;
+    if (!this.held) {
+      this.scrollGoal += t.direction * dt * 0.075;
+      if (this.scrollGoal <= this.range[0] || this.scrollGoal >= this.range[1]) t.direction = this.scrollGoal <= this.range[0] ? 1 : -1;
+      this.scrollGoal = clamp(this.scrollGoal, ...this.range);
+    }
+    if (t.wait > 0) return;
+    if (!s) {
+      const near = this.stacks.map((_, i) => i).filter((i) => i !== t.last && Math.abs(this.stacks[i].x - this.scroll) < 2.6);
+      if (!near.length) { t.wait = 5; return; }
+      t.last = near[Math.floor(Math.random() * near.length)];
+      this.take(t.last);
+      t.step = 0; t.wait = 7;
+      return;
+    }
+    const steps: (() => void)[] = [() => this.turnOver(), () => this.turnOver()];
+    if (s.album.gatefold) steps.push(() => this.toggleOpen());
+    steps.push(() => this.toggleRecord(), () => { s.putDown(); this.tell(); });
+    const next = steps[t.step++];
+    if (next) { next(); t.wait = t.step === 2 ? 2.5 : t.step === steps.length ? 2 : 6; }
+    else { this.putBack(); t.wait = 16; }
+  }
+
+  private tick = (now: number) => {
+    this.frame = requestAnimationFrame(this.tick);
+    // At rest, half the frames look the same and use half the power.
+    const resting = !this.held && now - this.lastTouch > 4000 && Math.abs(this.scroll - this.scrollGoal) < 0.2;
+    const gap = now - this.lastFrame;
+    if (resting && gap < 30) return;
+    this.lastFrame = now;
+    this.advance(Math.min(0.05, gap / 1000));
+    if (!resting) this.watchSpeed(gap);
+  };
+
+  /** Draws fewer pixels when a computer can't keep up. */
+  private watchSpeed(gap: number) {
+    this.slow = gap > 34 && gap < 400 ? this.slow + 1 : Math.max(0, this.slow - 2);
+    const ratio = this.renderer.getPixelRatio();
+    if (this.slow > 45 && ratio > 0.8) { this.slow = 0; this.renderer.setPixelRatio(ratio * 0.8); }
+  }
+
+  advance(dt: number, draw = true) {
+    this.time += dt;
+    room.uTime.value = this.calm.matches ? 0 : this.time;
+    if (this.mode === "display") this.runTour(dt);
+    if (this.pendingStyle && this.dim < 0.03) {
+      this.style = this.pendingStyle;
+      this.pendingStyle = null;
+      this.arrange();
+      this.resize();
+    }
+    const target = this.pendingStyle ? 0 : this.held ? 0.22 : 1;
+    this.dim = THREE.MathUtils.damp(this.dim, target, this.pendingStyle ? 11 : 4, dt);
+    room.uDim.value = this.dim;
+    if (!this.drag && Math.abs(this.velocity) > 0.02) {
+      this.scrollGoal = clamp(this.scrollGoal + this.velocity * dt, ...this.range);
+      this.velocity *= Math.exp(-3.2 * dt);
+    }
+    this.scroll = THREE.MathUtils.damp(this.scroll, this.scrollGoal, 7, dt);
+    this.back = THREE.MathUtils.damp(this.back, this.steppedBack ? 1 : 0, 3.5, dt);
+    this.yaw = THREE.MathUtils.damp(this.yaw, this.yawGoal, this.drag ? 22 : 6, dt);
+    this.look.lerp(this.mode === "wall" ? this.pointer : new THREE.Vector2(Math.sin(this.time * 0.11) * 0.7, 0), 1 - Math.exp(-3 * dt));
+
+    this.placeCamera(dt);
+    this.stacks.forEach((s, i) => {
+      const isHeld = this.held?.stack === i;
+      for (const sleeve of s.sleeves) {
+        if (!isHeld) this.wallPose(s, sleeve);
+        sleeve.update(this.calm.matches ? dt * 2.5 : dt, isHeld && this.held!.at === sleeve.place);
+      }
+    });
+    this.moveDust(dt);
+    if (draw) this.renderer.render(this.scene, this.camera);
+  }
+
+  private moveDust(dt: number) {
+    this.dust.visible = !this.calm.matches && !this.held && this.mode !== "still";
+    if (!this.dust.visible) return;
+    const p = this.dust.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      p.setXYZ(i, (p.getX(i) + dt * (0.0016 + (i % 7) * 0.0003)) % 1, (p.getY(i) + 1 - dt * (0.002 + (i % 5) * 0.0007)) % 1, p.getZ(i));
+    }
+    p.needsUpdate = true;
+    this.dust.scale.set(9, 5, 1.8);
+    this.dust.position.set(this.scroll - 4.5, -2.5, 0.4);
+  }
+
+  /** Stops the clock, so tests can step it with advance(). */
+  pause() { cancelAnimationFrame(this.frame); }
+}

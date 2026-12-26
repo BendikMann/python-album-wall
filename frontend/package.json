@@ -1,0 +1,31 @@
+{
+  "name": "album-wall-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "@fontsource/abril-fatface": "^6.0.0",
+    "@fontsource/anton": "^6.0.0",
+    "@fontsource/barlow-condensed": "^6.0.0",
+    "@fontsource/bowlby-one": "^6.0.0",
+    "@fontsource/caveat": "^6.0.0",
+    "@fontsource/dm-serif-display": "^6.0.0",
+    "@fontsource/limelight": "^6.0.0",
+    "@fontsource/monoton": "^6.0.0",
+    "@fontsource/rokkitt": "^6.0.0",
+    "@fontsource/rubik-mono-one": "^6.0.0",
+    "@fontsource/syne": "^6.0.0",
+    "@fontsource/unifrakturcook": "^6.0.0",
+    "three": "^0.188.0"
+  }
+}
