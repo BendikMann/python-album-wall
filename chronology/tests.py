@@ -344,8 +344,22 @@ class PermanentWallTests(FakeMusicBrainz, TestCase):
         self.assertNotContains(response, "private@example.com")
         self.assertFalse(response.json()["owner"]["is_you"])
         self.assertIsNone(response.json()["stacks"][0]["albums"][0]["undo_until"])
-        with self.settings(WALLS_ARE_PUBLIC=False):
-            self.assertEqual(self.client.get(reverse("wall-api", args=["tester"])).status_code, 401)
+        for url in (reverse("user-view", args=["tester"]), reverse("user-year-view", args=["tester", 2024])):
+            self.assertContains(self.client.get(url), "From 2024")
+
+    def test_owner_chooses_the_setting_of_the_wall(self):
+        self.assertIsNone(self._wall()["setting"])
+        url = reverse("own-wall-api")
+
+        for setting in ("bar", "record-shop"):
+            response = self.client.patch(url, {"setting": setting}, content_type="application/json")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(self._wall()["setting"], setting)
+        for body in ("", "[]", '{"setting": ""}', '{"setting": null}', '{"setting": "<b>"}'):
+            self.assertEqual(self.client.patch(url, body, content_type="application/json").status_code, 400, body)
+        self.client.logout()
+        self.assertEqual(self.client.patch(url, {"setting": "bar"}, content_type="application/json").status_code, 401)
+        self.assertEqual(self._wall()["setting"], "record-shop")
 
     def test_bad_requests_are_explained(self):
         for body in ("", "[]", '{"release": 5, "release_group": 6}', '{"release": "x"}'):

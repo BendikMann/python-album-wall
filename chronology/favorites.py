@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from chronology.album_loader import get_albums
 from chronology.cover_art import FACES
-from chronology.models import Album, FavoriteAlbum
+from chronology.models import Album, FavoriteAlbum, Wall
 
 
 class UndatedAlbumError(Exception):
@@ -47,6 +47,7 @@ def wall_as_json(owner, viewer):
     return {
         "version": 1,
         "owner": {"username": owner.get_username(), "is_you": is_you},
+        "setting": Wall.objects.filter(owner=owner).values_list("setting", flat=True).first(),
         "stacks": [
             {
                 "id": str(year),

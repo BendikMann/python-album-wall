@@ -4,11 +4,12 @@ The wall is drawn from JSON. Fields may be added later, so ignore ones you don't
 
 | Request | Does |
 | --- | --- |
-| `GET /api/walls/<username>/` | One wall. No login needed, unless `WALLS_ARE_PUBLIC` is off. |
+| `GET /api/walls/<username>/` | One wall. Every wall is public, so no login is needed. |
+| `PATCH /api/wall/` | Changes your own wall. JSON body: `{"setting": "record-shop"}`. |
 | `POST /api/favorites/` | Puts an album on your own wall. JSON body: `{"release": "<uuid>", "release_group": "<uuid>"}`. Returns `201` with one album. |
 | `DELETE /api/favorites/<id>/` | Takes your own album back, within the undo time. After that it returns `409` and nothing changes. |
 
-`POST` and `DELETE` need a login and the `X-CSRFToken` header. Errors are `{"error": "<text to show>"}`.
+`POST`, `PATCH` and `DELETE` need a login and the `X-CSRFToken` header. Errors are `{"error": "<text to show>"}`.
 
 ## A wall
 
@@ -16,6 +17,7 @@ The wall is drawn from JSON. Fields may be added later, so ignore ones you don't
 {
   "version": 1,
   "owner": {"username": "bendik", "is_you": false},
+  "setting": "record-shop",
   "stacks": [
     {
       "id": "1997",
@@ -59,6 +61,7 @@ The wall is drawn from JSON. Fields may be added later, so ignore ones you don't
 }
 ```
 
+- **`setting`** is the place that the owner chose, such as a bar. It is `null` until they choose, and any lowercase name with hyphens can be saved. Show the default one for `null` and for names you don't know.
 - **`stacks`** are ordered from the oldest year to the newest. Use `id` as the key, not `year`, so that a year could have more than one stack later.
 - **`albums`** has the current favorite first, and each older one behind it. The same album can appear twice.
 - **`undo_until`** is a time only on your own wall while an album can still be taken back. Otherwise it is `null` and the album is permanent.

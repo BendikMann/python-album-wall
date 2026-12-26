@@ -92,9 +92,6 @@ PASSWORD_RESETS_IN_TOTAL = 200
 # How long an album can be taken back after adding it. Then it stays on the wall for good.
 FAVORITE_UNDO_MINUTES = 10
 
-# Whether people without an account can see the wall of someone whose link they have.
-WALLS_ARE_PUBLIC = True
-
 # Details and scans of new albums load while people keep using the site. Tests wait for them.
 LOAD_ALBUMS_IN_BACKGROUND = 'test' not in sys.argv[1:2]
 

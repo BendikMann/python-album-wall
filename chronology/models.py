@@ -39,6 +39,14 @@ class Album(models.Model):
         return f"{self.title or self.release} by {self.artist or 'unknown artist'}"
 
 
+class Wall(models.Model):
+    """What an owner chose for their wall. It doesn't exist until they choose something."""
+
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, primary_key=True)
+    # The place the wall hangs in, such as a bar or a record shop. The 3D wall knows which ones exist.
+    setting = models.SlugField(max_length=40)
+
+
 class FavoriteAlbumQuerySet(models.QuerySet):
     def delete(self):
         # Deleting an account still deletes its albums, because Django doesn't use this method for that.

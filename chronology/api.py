@@ -2,7 +2,7 @@
 import json
 from uuid import UUID
 
-from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils.cache import patch_cache_control
@@ -10,7 +10,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from chronology import cover_art, cover_design
 from chronology.favorites import UndatedAlbumError, add_favorite, album_as_json, wall_as_json
-from chronology.models import Album, FavoriteAlbum, PermanentAlbumError
+from chronology.models import Album, FavoriteAlbum, PermanentAlbumError, Wall
 from chronology.views import get_wall_owner
 
 
@@ -20,8 +20,6 @@ def _error(message, status):
 
 @require_GET
 def wall(request, username):
-    if not settings.WALLS_ARE_PUBLIC and not request.user.is_authenticated:
-        return _error("Log in to see this wall.", 401)
     try:
         owner = get_wall_owner(username)
     except Http404:
@@ -29,6 +27,19 @@ def wall(request, username):
     response = JsonResponse(wall_as_json(owner, request.user))
     patch_cache_control(response, private=True, no_cache=True)
     return response
+
+
+@require_http_methods(["PATCH"])
+def own_wall(request):
+    if not request.user.is_authenticated:
+        return _error("Log in to change your wall.", 401)
+    try:
+        choice = Wall(owner=request.user, setting=json.loads(request.body)["setting"])
+        choice.clean_fields()
+    except (ValueError, KeyError, TypeError, ValidationError):
+        return _error("Choose a setting for your wall.", 400)
+    Wall.objects.update_or_create(owner=request.user, defaults={"setting": choice.setting})
+    return JsonResponse({"setting": choice.setting})
 
 
 @require_POST
