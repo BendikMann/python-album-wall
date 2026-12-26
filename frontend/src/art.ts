@@ -1,3 +1,4 @@
+import { pen, sheet, type G, type Sheet } from "./canvas";
 import type { Album, Picture } from "./data";
 import { designs, fill, titleSpots, type } from "./designs";
 import { blend, fbm, hash, luminance, noise, rng } from "./noise";
@@ -5,12 +6,8 @@ import { blend, fbm, hash, luminance, noise, rng } from "./noise";
 /** Every printed surface of an album, as a canvas: a picture when there is one, painted otherwise. */
 export type Part = "front" | "back" | "inside_left" | "inside_right" | "sleeve" | "label";
 
-type G = CanvasRenderingContext2D;
-
-export async function printPart(album: Album, part: Part, size: number, disc = 0): Promise<HTMLCanvasElement> {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const g = canvas.getContext("2d")!;
+export async function printPart(album: Album, part: Part, size: number, disc = 0): Promise<Sheet> {
+  const canvas = sheet(size), g = pen(canvas);
   g.scale(size / 1000, size / 1000);
   g.imageSmoothingQuality = "high";
   g.textBaseline = "alphabetic";
@@ -23,13 +20,22 @@ export async function printPart(album: Album, part: Part, size: number, disc = 0
   return canvas;
 }
 
-function loadPicture(picture: Picture, size: number): Promise<HTMLImageElement | null> {
+/** Pictures that came along with an order, by address. */
+export const given = new Map<string, ImageBitmap>();
+
+export async function loadPicture(picture: Picture, size: number): Promise<HTMLImageElement | ImageBitmap | null> {
+  const address = size > 640 ? picture.large : picture.small;
+  if (given.has(address)) return given.get(address)!;
+  if (typeof Image === "undefined") {
+    const answer = await fetch(address);
+    return answer.ok ? createImageBitmap(await answer.blob()) : null;
+  }
   return new Promise((resolve) => {
     const image = new Image();
     // Decoded beforehand, so that painting it doesn't hold up the page.
     image.onload = () => image.decode().catch(() => {}).then(() => resolve(image));
     image.onerror = () => resolve(null);
-    image.src = size > 640 ? picture.large : picture.small;
+    image.src = address;
   });
 }
 
@@ -195,13 +201,12 @@ function wear(g: G, album: Album, part: Part, scanned: boolean) {
   g.restore();
 }
 
-let paper: HTMLCanvasElement | undefined;
+let paper: Sheet | undefined;
 function grain(g: G) {
   if (!paper) {
     const n = 256;
-    paper = document.createElement("canvas");
-    paper.width = paper.height = n;
-    const pg = paper.getContext("2d")!, img = pg.createImageData(n, n), random = rng(4);
+    paper = sheet(n);
+    const pg = pen(paper), img = pg.createImageData(n, n), random = rng(4);
     for (let i = 0; i < n * n; i++) {
       const v = 238 + random() * 17 - (1 - fbm((i % n) / 40, Math.floor(i / n) / 40, 2, 2)) * 5;
       img.data.set([v, v, v - 3, 255], i * 4);

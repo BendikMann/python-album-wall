@@ -6,10 +6,12 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build && node copy.mjs"
+    "build": "tsc --noEmit && vite build && node copy.mjs",
+    "bench": "npm run build && node bench/bench.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.188.0",
+    "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   },

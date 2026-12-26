@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { face } from "./fonts";
+import { face } from "./canvas";
 import { room } from "./light";
 import { bend, gas, glow, tubes, type Area, type Pool } from "./neon";
 import { rng } from "./noise";

@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { printPart } from "./art";
+import { print } from "./printing";
 import type { Album, Palette, Picture } from "./data";
 import { type } from "./designs";
-import { face } from "./fonts";
+import { face } from "./canvas";
 import { lit } from "./light";
 import { hash, rng } from "./noise";
 import { asTexture } from "./sleeve";
@@ -220,7 +220,7 @@ async function cover(g: G, album: Cover | undefined, x: number, y: number, size:
   if (!album) return;
   const { front, ...rest } = album;
   const whole = { ...rest, discs: [], art: { front, back: null, inside_left: null, inside_right: null } } as unknown as Album;
-  g.drawImage(await printPart(whole, "front", Math.ceil(size)), x, y, size, size);
+  g.drawImage(await print(whole, "front", Math.ceil(size)), x, y, size, size);
 }
 
 function dot(g: G, x: number, y: number, r: number) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }

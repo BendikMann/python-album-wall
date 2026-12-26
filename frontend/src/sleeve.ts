@@ -1,8 +1,10 @@
 import * as THREE from "three";
-import { printPart, type Part } from "./art";
+import type { Part } from "./art";
+import type { Sheet } from "./canvas";
 import type { Album } from "./data";
 import { lit } from "./light";
 import { blend, clamp, hash, rng } from "./noise";
+import { print } from "./printing";
 import { white } from "./surfaces";
 
 /** One album as an object: cover, fold, paper sleeves and records. Sizes are in sleeves (1 = 12 inches). */
@@ -49,8 +51,12 @@ export async function upload(texture: THREE.Texture) {
   return texture;
 }
 
-export function asTexture(canvas: HTMLCanvasElement) {
-  const texture = new THREE.CanvasTexture(canvas);
+export function asTexture(canvas: Sheet | ImageBitmap) {
+  const texture = new THREE.CanvasTexture(canvas as HTMLCanvasElement);
+  if (typeof ImageBitmap !== "undefined" && canvas instanceof ImageBitmap) {
+    texture.flipY = false; // it was printed upside down
+    texture.addEventListener("dispose", () => canvas.close());
+  }
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = maxAnisotropy;
   return texture;
@@ -143,7 +149,7 @@ export class Sleeve {
     this.front.color.set("#ffffff");
   }
 
-  print(size: number) { return printPart(this.album, "front", size); }
+  print(size: number) { return print(this.album, "front", size, 0, true); }
 
   /** Shows another print of the front, and hands back the one that was there. */
   swapFront(map: THREE.Texture | null) {
@@ -209,9 +215,9 @@ export class Sleeve {
     this.root.add(behind, hinge);
     const detail = (this.detail = { hinge, records });
 
-    const print = async (part: Part, size: number, use: (map: THREE.Texture) => void, disc = 0) => {
+    const add = async (part: Part, size: number, use: (map: THREE.Texture) => void, disc = 0) => {
       if (this.detail !== detail) return;
-      const map = await upload(asTexture(await printPart(album, part, size, disc)));
+      const map = await upload(asTexture(await print(album, part, size, disc, true)));
       if (this.detail !== detail) return map.dispose();
       use(map);
       // Leave some time between parts, so that a turn or a fold stays smooth.
@@ -220,15 +226,15 @@ export class Sleeve {
     const on = (material: THREE.MeshStandardMaterial) => (map: THREE.Texture) => { material.map = map; material.color.set("#ffffff"); };
     this.made = (async () => {
       await pause(420); // while it is on its way to the viewer
-      await print("back", closeUp, on(this.back));
-      await print("front", closeUp, (map) => this.wear(map));
+      await add("back", closeUp, on(this.back));
+      await add("front", closeUp, (map) => this.wear(map));
       if (album.gatefold) {
-        await print("inside_left", closeUp, on(left));
-        await print("inside_right", closeUp, on(right));
+        await add("inside_left", closeUp, on(left));
+        await add("inside_right", closeUp, on(right));
       }
       for (const r of records) {
-        await print("sleeve", closeUp, on(r.print), r.index);
-        await print("label", 400, on(r.label), r.index);
+        await add("sleeve", closeUp, on(r.print), r.index);
+        await add("label", 400, on(r.label), r.index);
       }
     })();
   }

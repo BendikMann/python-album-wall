@@ -1,0 +1,52 @@
+/*
+ * What people do on the wall, played on the page. Each play has a start, which also gets the wall ready for it,
+ * and lasts for a number of frames at 60 a second.
+ */
+(() => {
+  const wall = () => window.albumWall, canvas = () => document.querySelector("canvas");
+  const touch = (type, x, y) => canvas().dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true, button: 0 }));
+  const middle = () => { const w = wall(); let best = 0; w.stacks.forEach((s, i) => { const d = (n) => Math.abs(w.stacks[n].x - w.scroll) + (w.stacks[n].sleeves[0].album.gatefold ? 0 : 9); if (d(i) < d(best)) best = i; }); return best; };
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+  let clear;
+
+  /** A finger that swipes three times and lets go. */
+  const swipe = async () => {
+    for (let n = 0; n < 3; n++) {
+      touch("pointerdown", 340, 380);
+      for (let i = 0; i < 14; i++) { await nextFrame(); touch("pointermove", 340 - (i + 1) * 20 * (n < 2 ? -1 : 1), 380); }
+      touch("pointerup", 60, 380);
+      for (let i = 0; i < 14; i++) await nextFrame();
+    }
+  };
+
+  /** Forty-five years of records with covers as large as the site's own, each with an address of its own. */
+  window.manyRecords = () => {
+    const base = wall().contents, albums = base.stacks.flatMap((s) => s.albums), stacks = [];
+    let id = 0;
+    const picture = () => { const n = ++id; return { large: `/covers/${n % 8}-large.jpg?${n}`, small: `/covers/${n % 8}-small.jpg?${n}`, source: "scan" }; };
+    const drawing = () => ({ large: `/covers/drawing.svg?${++id}`, small: `/covers/drawing.svg?${id}`, source: "designed" });
+    for (let year = 1980; year < 2025; year++) {
+      const list = Array.from({ length: 1 + ((year * 7) % 3) + (year % 3 ? 0 : 1) }, (_, k) => {
+        const from = structuredClone(albums[(year * 3 + k) % albums.length]), gatefold = year % 3 === 0;
+        const discs = gatefold ? [0, 1].map((d) => ({ ...structuredClone(from.discs[0]), number: d + 1, sleeve: drawing() })) : [{ ...from.discs[0], sleeve: drawing() }];
+        return { ...from, id: year * 10 + k, year, gatefold, discs, art: { front: picture(), back: k % 2 ? drawing() : picture(), inside_left: gatefold ? drawing() : null, inside_right: gatefold ? drawing() : null } };
+      });
+      stacks.push({ id: String(year), year, albums: list });
+    }
+    return { ...base, stacks };
+  };
+
+  window.plays = [
+    { name: "scroll", frames: 100, start: swipe },
+    { name: "zoom in on a record", frames: 160, start: () => { clear = middle(); wall().take(clear); } },
+    { name: "turn it over", frames: 70, start: () => wall().turnOver() },
+    { name: "open the gatefold", frames: 80, start: () => wall().toggleOpen() },
+    { name: "slide the record out", frames: 80, start: () => wall().toggleRecord() },
+    { name: "zoom out", frames: 80, start: () => wall().putBack() },
+    { name: "zoom in again", frames: 100, start: () => wall().take(clear) },
+    { name: "go through the stack", frames: 130, start: () => wall().flip(1) },
+    { name: "zoom out again", frames: 80, start: () => wall().putBack() },
+    { name: "step back", frames: 90, start: () => { wall().steppedBack = true; } },
+    { name: "step forward", frames: 90, start: () => { wall().steppedBack = false; } },
+  ];
+})();

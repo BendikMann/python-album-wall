@@ -766,7 +766,7 @@ export class AlbumWall {
     // Now and then it looks again, for pictures that arrived in the meantime.
     if (!moving && gap < 500 && now - this.stirred > 1000 && document.querySelector("dialog[open]")) return;
     // At rest, half the frames look the same and use half the power.
-    const resting = !this.held && now - this.lastTouch > 4000 && Math.abs(this.scroll - this.scrollGoal) < 0.2;
+    const resting = !moving && now - this.lastTouch > 4000 && Math.abs(this.scroll - this.scrollGoal) < 0.2;
     // A still view costs nothing once everything hangs in its place.
     if (this.mode === "still" && now - this.stirred > 5000) { this.lastFrame = now; return; }
     if (resting && gap < 30) return;
