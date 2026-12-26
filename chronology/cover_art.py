@@ -1,6 +1,7 @@
 """Scans from the Cover Art Archive, saved as square images in MEDIA_ROOT/albums/<release>/."""
 import json
 import re
+import time
 from io import BytesIO
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -14,7 +15,8 @@ SIZES = {"small": 500, "large": 1200}
 MAX_BYTES = 20 * 1024 * 1024
 
 FACES = re.compile(r"front|back|inside-left|inside-right|sleeve-\d{1,2}")
-_INSIDE = re.compile(r"gatefold|inside|interior|inner (?!sleeve)|\bopen", re.IGNORECASE)
+_INSIDE = re.compile(r"gatefold(?!.*outside)|inside|interior|inner (?!sleeve)|\bopen", re.IGNORECASE)
+_EXTRAS = re.compile(r"\bobi\b|sticker|hype|shrink", re.IGNORECASE)
 
 
 class CoverArtError(Exception):
@@ -32,12 +34,17 @@ def saved_faces(release):
 
 def save_front(album):
     """Uses the front of the saved release, or else the one that stands for the whole album."""
+    found = None
     for kind, mbid in (("release", album.release), ("release-group", album.release_group)):
         image = _get_image(f"{ARCHIVE}/{kind}/{mbid}/front-1200")
-        if image:
-            _save(album.release, "front", _square(image))
-            return True
-    return False
+        if image and _is_square(image):
+            found = image
+            break
+        # Cassettes have tall covers, which lose a lot when they are cut.
+        found = found or image
+    if found:
+        _save(album.release, "front", _square(found))
+    return found is not None
 
 
 def save_other_sides(album, edition):
@@ -71,7 +78,7 @@ def _save_from_release(album_release, art_release, images, wanted, disc_count):
         return _get_image(f"{ARCHIVE}/release/{art_release}/{int(image['id'])}-1200.jpg")
 
     if "back" in wanted:
-        for listed in images:
+        for listed in sorted(images, key=_has_extras):
             if "Back" in listed.get("types", []) and not _INSIDE.search(listed.get("comment", "")):
                 image = fetch(listed)
                 if image and _is_spread(image):
@@ -87,7 +94,8 @@ def _save_from_release(album_release, art_release, images, wanted, disc_count):
     # One image for each disc, but not both sides of the same sleeve.
     sleeves = [
         image for image in images
-        if "Liner" in image.get("types", []) and not _INSIDE.search(image.get("comment", ""))
+        if ("Liner" in image.get("types", []) or image.get("comment", "").strip().lower() in ("sleeve", "inner sleeve"))
+        and not _INSIDE.search(image.get("comment", ""))
     ]
     if sleeves:
         step = 2 if len(sleeves) >= 2 * disc_count else 1
@@ -125,6 +133,11 @@ def _save_inside(images, fetch, save):
     if len(panels) >= 2:
         save("inside-left", panels[0])
         save("inside-right", panels[1])
+
+
+def _has_extras(listed):
+    """Whether a strip of paper or a sticker covers part of the art."""
+    return bool({"Obi", "Sticker"} & set(listed.get("types", [])) or _EXTRAS.search(listed.get("comment", "")))
 
 
 def _is_spread(image):
@@ -175,6 +188,16 @@ def _get_image(address):
 
 def _get(address):
     """Returns None when the archive doesn't have it."""
+    # Its servers often drop a connection, and the next try mostly works.
+    for wait in (1, 3):
+        try:
+            return _get_once(address)
+        except CoverArtError:
+            time.sleep(wait)
+    return _get_once(address)
+
+
+def _get_once(address):
     request = Request(address, headers={"User-Agent": "Album-Wall/0.1"})
     try:
         with urlopen(request, timeout=20) as response:

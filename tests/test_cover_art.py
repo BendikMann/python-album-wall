@@ -153,6 +153,43 @@ class LoadDetailsTests(FakeMusicBrainz, TestCase):
         self.assertIn("max-age=2592000", response["Cache-Control"])
         response.close()
 
+    def test_prefers_a_back_without_a_paper_strip_and_ignores_the_outside(self):
+        self._list((1, ["Back"], "Back + Obi"), (2, ["Back"], ""), (3, ["Other"], "Gatefold Outside"),
+                   (4, ["Other"], "Gatefold Inside"), (5, ["Other"], "sleeve"))
+        self.archive |= {
+            "release/vinyl/1-1200.jpg": jpeg("red"),
+            "release/vinyl/2-1200.jpg": jpeg("blue"),
+            "release/vinyl/3-1200.jpg": jpeg("red", "red"),
+            "release/vinyl/4-1200.jpg": jpeg("lime", "white"),
+            "release/vinyl/5-1200.jpg": jpeg("yellow"),
+        }
+
+        self._load()
+
+        self.assertEqual({face: self._color(face) for face in self.album.scans}, {
+            "back": "001", "inside-left": "010", "inside-right": "111", "sleeve-1": "110",
+        })
+
+    def test_tall_cassette_cover_is_only_used_without_a_square_one(self):
+        with Image.open(BytesIO(jpeg("red"))) as image:
+            image.resize((200, 300)).save(tall := BytesIO(), "JPEG")
+        self.archive[f"release/{self.album.release}/front-1200"] = tall.getvalue()
+        self.archive[f"release-group/{self.album.release_group}/front-1200"] = jpeg("blue")
+        self._load()
+        self.assertEqual(self._color("front"), "001")
+
+        self.archive.pop(f"release-group/{self.album.release_group}/front-1200")
+        for size in cover_art.SIZES:
+            cover_art.path(self.album.release, "front", size).unlink()
+        Album.objects.update(scans=[], details_loaded=False)
+        self._load()
+        self.assertEqual(self._color("front"), "100")
+
+    @patch("chronology.cover_art.time.sleep")
+    def test_a_dropped_connection_is_tried_again(self, sleep):
+        with patch("chronology.cover_art._get_once", side_effect=[cover_art.CoverArtError("reset"), b"yes"]):
+            self.assertEqual(cover_art._get("address"), b"yes")
+
     def test_lost_scans_are_downloaded_again(self):
         self.archive[f"release/{self.album.release}/front-1200"] = jpeg("red")
         self._load()
