@@ -71,7 +71,7 @@ body[data-room="bar"] {
 .home.hung #view { pointer-events: auto; }
 .home #welcome { position: fixed; inset: 0 0 68px auto; height: fit-content; margin-block: auto; }
 .home #welcome .button { font-size: 19px; }
-.home:is(.holding, :not([data-mode="wall"], [data-mode=""])) #welcome { opacity: 0; visibility: hidden; }
+.home:is(.holding, [data-mode="display"], [data-mode="still"]) #welcome { opacity: 0; visibility: hidden; }
 .home #welcome { transition: opacity .4s, visibility .4s; }
 .home #notice { display: none; }
 .home:not(.hung) .if-3d { visibility: hidden; }
@@ -92,7 +92,7 @@ body[data-room="bar"] {
   html:has(.home) { height: auto; overflow: visible; }
   body.home { height: auto; min-height: 100dvh; overflow: hidden auto; padding: calc(var(--view) + 18px) 16px 24px; }
   .home #view { position: absolute; inset: 0 0 auto; height: var(--view); touch-action: pan-y; }
-  .home:not([data-mode="wall"]) #view { height: 100dvh; }
+  .home:is([data-mode="display"], [data-mode="still"]) #view { height: 100dvh; }
   .home::after { display: none; }
   .home #tools { position: absolute; top: calc(var(--view) - 68px); bottom: auto; }
   .home #welcome { position: relative; inset: auto; width: auto; max-width: 560px; margin: 0 auto; }
