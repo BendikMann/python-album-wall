@@ -106,7 +106,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'chronology.apps.ChronolgyConfig',
-    'accounts.apps.AccountsConfig'
+    'accounts.apps.AccountsConfig',
+    'discovery.apps.DiscoveryConfig',
 ]
 
 AUTHENTICATION_BACKENDS = [
@@ -152,13 +153,16 @@ TEMPLATES = [
 WSGI_APPLICATION = 'album_wall.wsgi.application'
 
 
+# manage.py sample_walls runs the site with made-up people. Their walls never touch the real data.
+SAMPLE_WALLS = sys.argv[1:2] == ['sample_walls']
+
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': BASE_DIR / ('sample_walls.sqlite3' if SAMPLE_WALLS else 'db.sqlite3'),
     }
 }
 
@@ -212,4 +216,4 @@ STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 MEDIA_URL = 'media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = BASE_DIR / ('sample_media' if SAMPLE_WALLS else 'media')

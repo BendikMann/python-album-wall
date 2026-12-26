@@ -25,6 +25,7 @@ urlpatterns = [
     path("", HomeView.as_view(), name="home"),
     path('admin/', admin.site.urls),
     path("", include("chronology.urls")),
+    path("", include("discovery.urls")),
     path("accounts/", include("accounts.urls")), # This must be before auth urls
     path("accounts/", include("django.contrib.auth.urls")),
 ]
