@@ -35,7 +35,8 @@ wall need it too: its colors in `chronology/static/site/site.css`, a button in `
 and its pictures, which `pictures.mjs` takes. Run that again after changing how a room looks.
 
 **The home page** shows the sample collection with the note from `templates/chronology/home.html`. While the wall
-loads, and without 3D, there is a picture of it.
+loads, and without 3D, there is a picture of it. Phones keep the picture until someone taps "Look around in 3D", because
+starting the wall could keep them too busy to answer a tap on the note's buttons.
 
 **Backgrounds.** The address picks a setting and a view: `#bar-display` walks along the wall and takes
 records down, and `#cabin-still` stays put. Both hide every control.

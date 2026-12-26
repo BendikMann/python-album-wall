@@ -73,7 +73,8 @@ body[data-room="bar"] {
 .home #welcome .button { font-size: 19px; }
 .home:is(.holding, [data-mode="display"], [data-mode="still"]) #welcome { opacity: 0; visibility: hidden; }
 .home #welcome { transition: opacity .4s, visibility .4s; }
-.home #notice { display: none; }
+.home #notice, .home:is(.hung, .failed) #start { display: none; }
+.home #start { position: absolute; z-index: 1; left: 20px; bottom: 16px; background: var(--paper); color: var(--ink); font: 18px/1 "Slab", Rockwell, Georgia, serif; }
 .home:not(.hung) .if-3d { visibility: hidden; }
 .home.failed .if-3d, .home #share-wall, .home #share-record, .home:not(.strayed) #door { display: none; }
 
@@ -86,7 +87,7 @@ body[data-room="bar"] {
 @media (max-height: 560px) and (min-aspect-ratio: 1/1) { #welcome :is(.name, .if-3d, .answers ~ p) { display: none; } }
 
 @media (max-aspect-ratio: 1/1) {
-  .home { --view: 54dvh; background: var(--records) 55% 0 / auto var(--view) no-repeat, var(--dark) var(--bare) center / cover fixed; }
+  .home { --view: 38svh; background: var(--records) 55% 0 / auto var(--view) no-repeat, var(--dark) var(--bare) center / cover fixed; }
   .home.hung { background: var(--dark) var(--bare) center / cover fixed; }
   .home.holding { background: linear-gradient(rgb(20 12 7 / .82), rgb(20 12 7 / .82)), var(--dark) var(--bare) center / cover fixed; }
   html:has(.home) { height: auto; overflow: visible; }
@@ -94,6 +95,14 @@ body[data-room="bar"] {
   .home #view { position: absolute; inset: 0 0 auto; height: var(--view); touch-action: pan-y; }
   .home:is([data-mode="display"], [data-mode="still"]) #view { height: 100dvh; }
   .home::after { display: none; }
+  /* The picture is small at first, so that the note's buttons are on the first screen. */
+  .home.entered { --view: 60svh; }
+  .home.entered #door { display: flex; }
+  .home #start { top: calc(var(--view) - 60px); bottom: auto; }
+  .home #welcome { display: flex; flex-direction: column; align-items: stretch; padding: 32px 22px 22px; }
+  .home #welcome :is(.name, h1) { order: -2; margin-bottom: 8px; }
+  .home #welcome .answers { order: -1; margin: 6px 0 16px; }
+  .home:not(.hung) .if-3d { display: none; }
   .home #tools { position: absolute; top: calc(var(--view) - 68px); bottom: auto; }
   .home #welcome { position: relative; inset: auto; width: auto; max-width: 560px; margin: 0 auto; }
 }

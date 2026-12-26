@@ -25,6 +25,9 @@ class HomeViewTests(TestCase):
         self.assertContains(response, reverse("login"))
         self.assertContains(response, reverse("signup"))
 
+    def test_homepage_does_not_wait_for_the_wall_script(self):
+        self.assertNotContains(self.client.get(reverse("home")), '<script type="module"')
+
     def test_homepage_leads_owners_to_their_wall(self):
         self.client.force_login(User.objects.create_user(username="tester"))
 
