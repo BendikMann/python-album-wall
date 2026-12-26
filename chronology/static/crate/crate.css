@@ -5,14 +5,13 @@
 
 .crate {
   --paper: #efe2c6; --ink: #251a12; --chalk: #f6ecd8;
-  --size: min(50vh, 66vw, 560px);
-  --board: calc(var(--size) * .56);
-  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
-  margin: 0; padding: 0; border: 0; overflow: hidden; background: #1a110b; color: var(--chalk);
+  /* --view is the height that a phone's keyboard leaves. --size is the side of a record. */
+  --size: min(calc((var(--view, 100vh) - 60px) / 1.66), 42vw, 600px);
+  position: fixed; inset: 0 0 auto; width: 100%; height: var(--view, 100%); max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; overflow: hidden; background: none; color: var(--chalk);
   font: 18px/1.35 "Crate Slab", Rockwell, Georgia, serif; user-select: none;
 }
-.crate.over-wall { background: none; }
-.crate.over-wall::backdrop { background: rgb(12 7 4 / .25); }
+.crate::backdrop { background: rgb(12 7 4 / .25); }
 .crate *, .crate *::before, .crate *::after, .crate-undo * { box-sizing: border-box; }
 .crate [hidden] { display: none !important; }
 .crate p { margin: 0; }
@@ -26,35 +25,44 @@
 .crate button:disabled, .crate-undo button:disabled { cursor: default; filter: saturate(.5) brightness(.85); }
 .crate :is(button, input):focus-visible, .crate-undo button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 7px #17110c; }
 
-/* The room: planks under one lamp. */
-.crate-room { position: absolute; inset: 0; background: url("planks.webp") center top / auto max(100%, 760px); }
-.crate-room::after {
-  content: ""; position: absolute; inset: 0;
-  background: radial-gradient(ellipse 75% 95% at 50% 8%, rgb(255 190 105 / .3), transparent 60%),
-    radial-gradient(ellipse 85% 105% at 50% 12%, transparent 15%, rgb(16 9 5 / .62) 62%, rgb(10 6 3 / .93));
-}
-.over-wall .crate-room { background: none; }
-.over-wall .crate-room::after { background: linear-gradient(transparent, rgb(10 6 3 / .88) 75%); transition: opacity .6s; }
-.over-wall:is([data-scene="hanging"], [data-scene="hung"]) .crate-room::after { opacity: 0; }
+/* What is behind the crate stays: the wall, or the room of the page that opened it. */
+.page:has(> dialog.crate) > :is(header, main) { visibility: hidden; }
+.crate-room { position: absolute; inset: 0; background: linear-gradient(transparent, rgb(10 6 3 / .6) 85%); transition: opacity .6s; }
+.over-wall .crate-room { background: linear-gradient(transparent, rgb(10 6 3 / .88) 75%); }
+.over-wall:is([data-scene="hanging"], [data-scene="hung"]) .crate-room { opacity: 0; }
 
-/* The crate */
+/* The crate, seen from above. pack.js has the same angle, distance and origin, which is the middle of the floor. */
 .crate-bin {
-  position: absolute; left: 50%; bottom: 0; width: calc(var(--size) * 1.34); height: calc(var(--size) * 1.8); margin-left: calc(var(--size) * -.67);
-  touch-action: none; transition: transform .7s cubic-bezier(.5,0,.2,1);
+  --down: rotateX(-48deg);
+  position: absolute; left: 50%; bottom: 10px; width: calc(var(--size) * 1.6); height: calc(var(--size) * 1.66); margin-left: calc(var(--size) * -.8);
+  transition: transform .7s cubic-bezier(.5,0,.2,1);
 }
 .crate:not([data-scene="browse"]) .crate-bin { transform: translateY(115%); visibility: hidden; transition: transform .7s cubic-bezier(.5,0,.2,1), visibility 0s .7s; }
-.crate-bin::before { /* the dark inside */
-  content: ""; position: absolute; left: 2.5%; right: 2.5%; bottom: 0; height: calc(var(--board) * 1.12);
-  background: linear-gradient(#3a2414, #0d0704 60%); clip-path: polygon(6% 0, 94% 0, 100% 100%, 0 100%);
-}
-.crate-records {
-  position: absolute; left: 50%; bottom: calc(var(--board) * .62); width: var(--size); height: var(--size); margin-left: calc(var(--size) / -2);
-  perspective: calc(var(--size) * 3.2); perspective-origin: 50% -190%;
-}
+.crate-well { position: absolute; inset: 0 0 auto; height: calc(var(--size) * 1.5); touch-action: none; cursor: grab; }
+.crate-well, .crate-records { perspective: calc(var(--size) * 5); perspective-origin: 50% 80%; }
+.crate-pack, .crate-records { position: absolute; inset: 0; width: 100%; height: 100%; }
+.crate-pack { pointer-events: none; }
+.crate-well i { position: absolute; left: 50%; bottom: 20%; transform-origin: 50% 100%; }
+.crate-well :is(.crate-front, .crate-back) { width: calc(var(--size) * 1.2); height: calc(var(--size) * .5); margin-left: calc(var(--size) * -.6); background: url("crate.webp") center / 100% 100%; }
+.crate-well .crate-back { transform: var(--down) translateZ(calc(var(--size) * -.625)); filter: brightness(.45); }
+.crate-well .crate-front { transform: var(--down) translateZ(calc(var(--size) * .625)); }
+.crate-front::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgb(255 225 170 / .12), rgb(10 6 3 / .5)); }
+.crate-well .crate-floor { width: calc(var(--size) * 1.2); height: calc(var(--size) * 1.25); margin-left: calc(var(--size) * -.6); background: #1c100a; transform: var(--down) translateZ(calc(var(--size) * .625)) rotateX(90deg); box-shadow: 0 0 calc(var(--size) * .12) calc(var(--size) * .05) rgb(8 4 2 / .7); }
+.crate-side { width: calc(var(--size) * 1.25); height: calc(var(--size) * .5); margin-left: calc(var(--size) * -.625); background: linear-gradient(rgb(12 7 4 / .35), rgb(12 7 4 / .85)), url("crate.webp") center / 100% 100%; }
+.crate-side.is-left { transform: var(--down) translateX(calc(var(--size) * -.6)) rotateY(90deg); }
+.crate-side.is-right { transform: var(--down) translateX(calc(var(--size) * .6)) rotateY(90deg); }
+.crate-rim { width: calc(var(--size) * .045); height: calc(var(--size) * 1.27); margin-left: calc(var(--size) * -.0225); background: linear-gradient(#8d6436, #c69658); }
+.crate-rim.is-left { transform: var(--down) translate3d(calc(var(--size) * -.6), calc(var(--size) * -.5), calc(var(--size) * .625)) rotateX(90deg); }
+.crate-rim.is-right { transform: var(--down) translate3d(calc(var(--size) * .6), calc(var(--size) * -.5), calc(var(--size) * .625)) rotateX(90deg); }
+.crate-well .crate-rim.is-front { width: calc(var(--size) * 1.245); height: calc(var(--size) * .045); margin-left: calc(var(--size) * -.6225); background: linear-gradient(#cf9f60, #b98a4e); transform: var(--down) translate3d(0, calc(var(--size) * -.5), calc(var(--size) * .63)) rotateX(90deg); }
+
 .crate .crate-record {
-  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border-radius: 2px; background: none; box-shadow: none; filter: none;
-  transform-origin: 50% 100%; transform-style: preserve-3d; will-change: transform;
+  position: absolute; left: 50%; bottom: 20%; width: var(--size); height: var(--size); min-height: 0; margin-left: calc(var(--size) / -2); padding: 0;
+  border-radius: 2px; background: none; box-shadow: none; filter: none; transform-origin: 50% 100%; will-change: transform;
 }
+/* No blurred shadows on the records, as a phone would draw them again and again. */
+.crate-record .crate-face { box-shadow: none; }
+.crate-record .crate-face::after { box-shadow: inset 0 0 0 1px rgb(255 240 210 / .3); }
 .crate-record.is-out { visibility: hidden; }
 .crate .crate-record:focus-visible { outline: 3px solid #fff; outline-offset: 3px; box-shadow: none; }
 
@@ -68,23 +76,14 @@
 .crate-scan { opacity: 0; transition: opacity .35s; }
 .crate-scan.is-in { opacity: 1; }
 .crate-face-back { transform: rotateY(180deg); }
-.crate-record .crate-face-back { transform: rotateX(180deg); }
-.crate-shade { position: absolute; inset: 0; background: #0d0704; opacity: var(--dark, 0); border-radius: 2px; backface-visibility: hidden; transform: translateZ(1px); }
+.crate-shade { position: absolute; inset: 0; background: #0d0704; opacity: var(--dark, 0); border-radius: 2px; z-index: 1; }
 
-.crate-front {
-  position: absolute; left: 0; right: 0; bottom: 0; height: var(--board); padding: 5% 5.5% 4%; z-index: 1;
-  display: flex; justify-content: space-between; align-items: center; gap: 4%;
-  background: url("crate.webp") center / 100% 100%; filter: drop-shadow(0 -6px 14px rgb(0 0 0 / .55));
-}
-.crate-stamp {
-  position: absolute; right: 9%; bottom: 7%; font: 700 calc(var(--size) * .09)/1 "Crate Stencil", Rockwell, serif;
-  color: #2a1509; opacity: .62; mix-blend-mode: multiply; letter-spacing: .04em;
-}
 .crate-card {
-  position: relative; flex: 1 1 58%; min-width: 0; margin: 0; padding: 10px 16px 12px; display: block; color: #2b2320;
-  background: linear-gradient(transparent 38px, #c0554466 38px 39px, transparent 39px), #f4ead2;
-  border-radius: 2px; box-shadow: 0 5px 12px rgb(0 0 0 / .5); transform: rotate(-1.2deg);
+  position: absolute; z-index: 2; left: max(20px, calc(50% - var(--size) * .8 - 350px)); top: 34%; width: min(330px, calc(50vw - var(--size) * .62 - 36px)); margin: 0; padding: 14px 20px 14px; color: #2b2320;
+  background: linear-gradient(transparent 42px, #c0554466 42px 43px, transparent 43px), #f4ead2;
+  border-radius: 2px; box-shadow: 0 8px 20px rgb(0 0 0 / .5); transform: rotate(-1.4deg); transition: transform .5s, opacity .3s;
 }
+.crate:not([data-scene="browse"]) .crate-card { opacity: 0; transform: translateX(-60px) rotate(-6deg); }
 .crate-card::before { /* the tack */
   content: ""; position: absolute; top: 7px; left: 50%; width: 13px; height: 13px; border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #ffd98f, #b4802c 60%, #6b4513); box-shadow: 1px 3px 3px rgb(0 0 0 / .45);
@@ -96,14 +95,14 @@
 }
 .crate-card input::placeholder { color: #1f2c52; opacity: .5; }
 .crate .crate-card input:focus-visible { outline: 0; box-shadow: none; border-bottom: 2px solid #1f2c52; margin-bottom: -1px; }
-.crate-status { min-height: 2.5em; padding-top: 6px; font-size: 16px; line-height: 1.25; color: #54463b; }
+.crate .crate-count { min-height: 6.4em; padding-top: 10px; font-size: 16px; line-height: 1.25; color: #54463b; }
+.crate-count strong { display: block; font: 700 34px/1.15 "Crate Stencil", Rockwell, serif; font-variant-numeric: tabular-nums; color: #7c2d1c; }
 
-.crate-tag { flex: 0 1 38%; min-width: 0; align-self: flex-start; padding: 2% 0 0; color: #1f1007; }
-.crate-tag p { padding: 9px 12px; background: #d9a441; border-radius: 2px; box-shadow: 0 4px 9px rgb(0 0 0 / .45); transform: rotate(1.1deg); }
+.crate-tag { position: absolute; z-index: 1; left: 19%; right: 19%; bottom: 7%; display: flex; align-items: center; gap: 12px; color: #1f1007; }
+.crate-tag p { flex: 1; min-width: 0; padding: 9px 12px; background: #d9a441; border-radius: 2px; box-shadow: 0 4px 9px rgb(0 0 0 / .45); transform: rotate(-.7deg); }
 .crate-tag :is(strong, span) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.15; }
 .crate-tag strong { font-size: 19px; font-weight: 600; }
 .crate-tag span { font-size: 16px; }
-.crate-tag button { margin-top: 10px; width: 100%; }
 
 /* In your hands */
 .crate-hand {
@@ -159,6 +158,8 @@
   font: 18px/1.3 "Crate Slab", Rockwell, Georgia, serif; color: #2b1a0c; background: #cfa467; border-radius: 3px;
   clip-path: polygon(18px 0, 100% 0, 100% 100%, 18px 100%, 0 calc(100% - 20px), 0 20px); animation: crate-in .4s both;
 }
+/* The corner at the top has the buttons of the page. */
+.page > .crate-undo { top: auto; bottom: 20px; }
 .crate-undo::before { content: ""; position: absolute; left: 11px; top: 50%; width: 13px; height: 13px; margin-top: -7px; border-radius: 50%; background: #2a180c; box-shadow: 0 0 0 3px #a97b41; }
 .crate-undo p { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .crate-undo button { margin-top: 8px; }
@@ -168,16 +169,21 @@
 @keyframes crate-note { from { opacity: 0; transform: translateY(-20%) rotate(9deg); } }
 
 @media (max-aspect-ratio: 1/1), (max-width: 760px) {
-  .crate { --size: min(40vh, 74vw); --board: calc(var(--size) * .5 + 90px); }
-  .crate-bin { width: calc(var(--size) * 1.3); margin-left: calc(var(--size) * -.65); height: calc(var(--size) * 1.9 + 60px); }
-  .crate-front { flex-direction: column; justify-content: center; align-items: stretch; gap: 10px; padding: 12px 18px; }
-  .crate-stamp { display: none; }
-  .crate-card { flex: none; padding: 6px 14px 6px; }
-  .crate-status { min-height: 0; padding-top: 4px; }
-  .crate-tag { flex: none; display: flex; align-items: center; align-self: stretch; gap: 10px; padding: 0; }
-  .crate-tag p { flex: 1; min-width: 0; padding: 6px 10px; }
+  .crate { --size: min(calc((var(--view, 100vh) - 224px) / 1.6), 71vw); }
+  .crate-card { left: 16px; right: 16px; top: 76px; width: auto; max-width: 480px; margin: 0 auto; padding: 6px 16px 8px; background: #f4ead2; transform: rotate(-.6deg); }
+  .crate-card::before { display: none; }
+  .crate-card label { position: absolute; opacity: 0; }
+  .crate .crate-count { display: flex; align-items: baseline; gap: 8px; min-height: 2.5em; padding-top: 4px; }
+  .crate-count strong { flex: none; font-size: 22px; line-height: 1.1; }
+  .crate-tag { left: calc(50% - 50vw + 16px); right: calc(50% - 50vw + 16px); bottom: 10px; gap: 10px; }
+  .crate-tag p { padding: 7px 10px; }
   .crate-tag :is(strong, span) { -webkit-line-clamp: 1; }
-  .crate-tag button { width: auto; margin: 0; }
+  /* With the keyboard open there is only room for the top of the crate. */
+  .is-short { --size: calc((var(--view) - 150px) / 1.22); }
+  .is-short .crate-card { top: 10px; }
+  .is-short[data-scene="browse"] .crate-leave { visibility: hidden; }
+  .is-short .crate-bin { bottom: calc(var(--size) * -.36); }
+  .is-short .crate-tag { bottom: calc(var(--size) * .36 + 8px); }
   .crate-hand { --hand: min(76vw, 44vh); left: 50%; top: calc(80px + var(--hand) / 2); }
   .crate .crate-turn { left: 50%; top: calc(80px + min(76vw, 44vh) + 12px); }
   .crate-note { left: 50%; top: auto; bottom: 20px; width: calc(100% - 32px); max-width: 460px; min-width: 0; padding: 26px 20px 18px; transform: translateX(-50%) rotate(-.6deg); animation-name: crate-note-up; }
@@ -188,8 +194,14 @@
   [data-scene="hold"] .crate-spot { opacity: 0; }
   .crate-undo { top: auto; bottom: 20px; right: 20px; }
   .crate > .crate-undo { top: 20px; bottom: auto; }
-  .crate[data-scene="browse"] > .crate-undo { top: 78px; }
+  .crate[data-scene="browse"] > .crate-undo { display: none; }
   .crate[data-scene="hold"] > .crate-undo { display: none; }
+}
+/* A phone on its side: next to the crate there is more room than on it. */
+@media (min-aspect-ratio: 1/1) and (min-width: 761px) and (max-height: 480px) {
+  .crate-card { top: 25%; }
+  .crate .crate-count { min-height: 4.6em; }
+  .crate-tag { left: 100%; right: auto; bottom: 30%; width: calc(50vw - var(--size) * .8 - 20px); display: grid; }
 }
 @keyframes crate-note-up { from { opacity: 0; transform: translate(-50%, 30%) rotate(-5deg); } }
 

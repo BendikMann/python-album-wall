@@ -80,7 +80,8 @@ def _from_hex(color):
 
 # Drawings
 
-def draw(album, face, front_file=None):
+def draw(album, face, front_file=None, textured=True):
+    """The paper texture takes a phone a while to draw, so a crate full of covers goes without."""
     palette = album.palette or palette_from_text(f"{album.artist} {album.title}")
     title, artist = album.title or "Untitled", album.artist or "Unknown artist"
     sides = [side for disc in album.discs for side in disc["sides"]]
@@ -96,10 +97,11 @@ def draw(album, face, front_file=None):
     else:
         disc = int(face.removeprefix("sleeve-"))
         body = _sleeve(title, artist, album.discs[disc - 1]["sides"] if disc <= len(album.discs) else [], palette)
-    return _page(body)
+    return _page(body, textured)
 
 
-def _page(body):
+def _page(body, textured):
+    texture = '<rect width="100%" height="100%" filter="url(#paper)"/>' if textured else ""
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}">'
         '<defs><filter id="paper" x="0" y="0" width="100%" height="100%">'
@@ -108,7 +110,7 @@ def _page(body):
         '<radialGradient id="wear" r="0.75"><stop offset="0.72" stop-color="#000" stop-opacity="0"/>'
         '<stop offset="1" stop-color="#000" stop-opacity="0.28"/></radialGradient></defs>'
         f'{body}'
-        '<rect width="100%" height="100%" filter="url(#paper)"/>'
+        f'{texture}'
         '<rect width="100%" height="100%" fill="url(#wear)"/></svg>'
     ).encode()
 

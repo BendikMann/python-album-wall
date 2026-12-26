@@ -1,24 +1,20 @@
-{% load static %}<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Add a record | Album Wall</title>
-  <link rel="stylesheet" href="{% static 'crate/crate.css' %}">
-  <style>body { margin: 0; background: #1a110b; color: #f6ecd8; font: 18px/1.4 Rockwell, Georgia, serif; } #notice { padding: 40vh 24px 0; text-align: center; } a { color: inherit; }</style>
-</head>
-<body data-username="{{ user.username }}" data-wall="{% url 'user-view' user.username %}">
-  <p id="notice" role="status">Getting the crate out…</p>
-  <noscript><p>Flipping through records needs JavaScript.</p></noscript>
-  <script type="module">
-    import { openCrate } from "{% static 'crate/crate.js' %}";
-    const { username, wall } = document.body.dataset;
-    try {
-      await openCrate({ username });
-      location.href = wall;
-    } catch (error) {
-      document.getElementById("notice").textContent = error.message;
-    }
-  </script>
-</body>
-</html>
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Add a record{% endblock %}
+{% block kind %}shelves{% endblock %}
+
+{% block content %}
+<p class="said" id="notice" role="status">Getting the crate out…</p>
+<noscript><p class="said">Flipping through records needs JavaScript.</p></noscript>
+{{ user.username|json_script:"username" }}
+<script type="module">
+  import { openCrate } from "{% static 'crate/crate.js' %}";
+  try {
+    await openCrate({ username: JSON.parse(document.getElementById("username").textContent) });
+    location.href = "{% url 'user-view' user.username %}";
+  } catch (error) {
+    document.getElementById("notice").textContent = error.message;
+  }
+</script>
+{% endblock %}

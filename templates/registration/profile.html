@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Your account{% endblock %}
 {% block kind %}shelves{% endblock %}
@@ -6,7 +7,7 @@
 
 {% block header %}
 <a class="button" href="{% url "my-wall" %}">Your wall</a>
-<nav><a class="button" href="{% url "album-search" %}">Add a record</a></nav>
+<nav><a class="button" data-crate href="{% url "album-search" %}">Add a record</a></nav>
 {% endblock %}
 
 {% block content %}
@@ -26,7 +27,7 @@
   </div>
 </section>
 
-<section>
+<section id="stacks">
   <h2 class="painted">Your stacks</h2>
   {% if lookup_failed %}<p class="said">Some albums could not be loaded from MusicBrainz. Please try again later.</p>{% endif %}
   {% if yearly_favorite_cards %}
@@ -45,7 +46,30 @@
     </ul>
   {% elif not lookup_failed %}
     <p class="said">You have not saved any favorite albums yet.</p>
-    <a class="button" href="{% url "album-search" %}">Hang the first one</a>
+    <a class="button" data-crate href="{% url "album-search" %}">Hang the first one</a>
   {% endif %}
 </section>
+{{ user.username|json_script:"username" }}
+<script type="module">
+  const username = JSON.parse(document.getElementById("username").textContent);
+  // The links also work without this. With it the crate opens here, in your own room.
+  addEventListener("click", async (event) => {
+    const link = event.target.closest("a[data-crate]");
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    try {
+      const { openCrate } = await import("{% static 'crate/crate.js' %}");
+      await openCrate({ username, onChange: showStacks, back: "Back to your account" });
+    } catch {
+      location.href = link.href;
+    }
+  });
+
+  async function showStacks() {
+    const answer = await fetch(location.href).catch(() => null);
+    if (!answer?.ok) return;
+    const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+    document.getElementById("stacks").replaceWith(page.getElementById("stacks"));
+  }
+</script>
 {% endblock %}

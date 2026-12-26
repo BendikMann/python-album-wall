@@ -2,8 +2,10 @@
 
 Finding a common word such as "black" in the local MusicBrainz database reads a large part of it from
 disk. This index is made from that database once a week, in the background, and kept in one file.
-Everything still works without it, only slower. The file can be deleted at any time.
+It has all that a search result needs, because looking up even a few well known albums in the database
+can take seconds when they are not in memory yet. Everything still works without it, only slower. The file can be deleted at any time.
 """
+import json
 import logging
 import re
 import sqlite3
@@ -24,7 +26,10 @@ RETRY_AFTER = 10 * 60
 # How many of the best known albums with these words are compared with each other.
 CANDIDATES = 200
 # Raise this when the tables change, so that older files are made again.
-VERSION = 2
+VERSION = 3
+COLUMNS = (
+    "release_group_id", "mbid", "title", "artist", "album", "release_count", "kinds", "date_year", "date_month", "date_day",
+)
 # Words from less known albums are misspellings themselves too often to correct anyone with.
 SPELLING_ALBUMS = 300_000
 
@@ -47,6 +52,16 @@ def search(words):
     if not words:
         return []
     return _find(" ".join(f'"{word}"' for word in words) + "*")
+
+
+def count(words):
+    """How many albums search could return if it returned them all."""
+    try:
+        with _open() as index:
+            query = " ".join(f'"{word}"' for word in words) + "*"
+            return index.execute("SELECT count(*) FROM words WHERE words MATCH ?", (query,)).fetchone()[0]
+    except sqlite3.Error:
+        return 0
 
 
 def search_misspelled(words):
@@ -106,16 +121,17 @@ def _find(query):
         with _open() as index:
             # Albums are numbered from the best known one on, so this stops early for common words.
             rows = index.execute(
-                "SELECT albums.gid, albums.title, albums.artist, albums.album, albums.release_count "
+                f"SELECT {', '.join(f'albums.{column}' for column in COLUMNS)} "
                 "FROM words JOIN albums ON albums.id = words.rowid "
                 "WHERE words MATCH ? ORDER BY words.rowid LIMIT ?", (query, CANDIDATES),
             ).fetchall()
     except sqlite3.Error as error:
         logger.warning("Could not search the album index: %s", error)
         return None
-    return [
-        dict(zip(("release_group_id", "title", "artist", "album", "release_count"), row)) for row in rows
-    ]
+    albums = [dict(zip(COLUMNS, row)) for row in rows]
+    for album in albums:
+        album["kinds"] = json.loads(album["kinds"])
+    return albums
 
 
 def prepare():
@@ -158,8 +174,7 @@ def build():
     with closing(sqlite3.connect(partial)) as index:
         index.executescript(
             "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;"
-            "CREATE TABLE albums (id INTEGER PRIMARY KEY, gid TEXT, title TEXT, artist TEXT, album INTEGER,"
-            " release_count INTEGER);"
+            f"CREATE TABLE albums (id INTEGER PRIMARY KEY, {', '.join(COLUMNS)});"
             "CREATE TABLE spelling (initial TEXT, length INTEGER, best INTEGER, word TEXT,"
             " PRIMARY KEY (initial, length, best, word)) WITHOUT ROWID;"
             "CREATE VIRTUAL TABLE words USING fts5(title, artist, content='', prefix='1 2 3');"
@@ -167,8 +182,8 @@ def build():
         for rows in musicbrainz_mirror.known_albums():
             numbered = list(enumerate(rows, count + 1))
             index.executemany(
-                "INSERT INTO albums VALUES (?, ?, ?, ?, ?, ?)",
-                ((number, row["gid"], row["title"], row["artist"], row["album"], row["release_count"])
+                f"INSERT INTO albums VALUES (?{', ?' * len(COLUMNS)})",
+                ((number, *(json.dumps(row[column]) if column == "kinds" else row[column] for column in COLUMNS))
                  for number, row in numbered),
             )
             index.executemany(

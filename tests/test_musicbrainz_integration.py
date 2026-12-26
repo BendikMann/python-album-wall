@@ -95,7 +95,7 @@ class TestSearch(SimpleTestCase):
         website.assert_not_called()
 
     def test_typing_does_not_start_slow_searches(self, mirror, website):
-        self.assertEqual(music_brainz_integration.search_albums("dea", typing=True), ([], False, False))
+        self.assertEqual(music_brainz_integration.search_albums("dea", typing=True), ([], False, False, 0))
 
         mirror.assert_not_called()
         website.assert_not_called()
@@ -172,6 +172,20 @@ class TestWebsiteLimits(SimpleTestCase):
 
         self.assertEqual(opener.call_count, 3)
         self.assertEqual(opener.call_args.kwargs, {"timeout": 10})
+
+    @patch("music_brainz_integration.musicbrainz_mirror.search_albums", return_value=[[], []])
+    @patch("musicbrainzngs.musicbrainz.time.sleep")
+    @patch("musicbrainzngs.compat.build_opener")
+    def test_hardly_waits_when_the_mirror_has_nothing(self, build_opener, sleep, mirror):
+        opener = build_opener.return_value.open
+        opener.side_effect = HTTPError("", 503, "busy", {}, None)
+
+        with override_settings(MUSICBRAINZ_DATABASE="host=mirror"):
+            found = music_brainz_integration.search_albums("nothing has this name")
+
+        self.assertEqual((found.albums, found.finished), ([], True))
+        opener.assert_called_once()
+        self.assertEqual(opener.call_args.kwargs, {"timeout": 2})
 
 
 @override_settings(MUSICBRAINZ_DATABASE="host=mirror")
