@@ -67,6 +67,17 @@ class AlbumIndexTests(SimpleTestCase):
                 self.assertEqual([row["title"] for row in album_index.search_misspelled(words)], [title])
         self.assertEqual(album_index.search_misspelled(["zebra", "crossing"]), [])
 
+    def test_counts_every_match(self):
+        self._build()
+
+        self.assertEqual(album_index.count(["death"]), 2)
+        self.assertEqual(album_index.count(["le"]), 1)
+        self.assertEqual(album_index.count(["zebra"]), 0)
+        with patch("music_brainz_integration.ENOUGH", 1), \
+                patch("music_brainz_integration.musicbrainz_mirror.get_albums", self._get_albums):
+            found = music_brainz_integration.search_albums("death", limit=1)
+        self.assertEqual((len(found.albums), found.total), (1, 2))
+
     def test_a_new_index_replaces_the_old_one(self):
         self._build()
         self._build()
@@ -84,7 +95,7 @@ class AlbumIndexTests(SimpleTestCase):
     def test_typing_shows_what_the_index_has(self):
         self._build()
         with patch("music_brainz_integration.musicbrainz_mirror.get_albums", self._get_albums):
-            albums, finished, _ = music_brainz_integration.search_albums("ok computer by radioh", typing=True)
+            albums, finished, *_ = music_brainz_integration.search_albums("ok computer by radioh", typing=True)
 
         self.assertEqual([album["title"] for album in albums], ["OK Computer"])
         self.assertFalse(finished)

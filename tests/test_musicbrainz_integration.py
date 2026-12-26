@@ -95,7 +95,7 @@ class TestSearch(SimpleTestCase):
         website.assert_not_called()
 
     def test_typing_does_not_start_slow_searches(self, mirror, website):
-        self.assertEqual(music_brainz_integration.search_albums("dea", typing=True), ([], False, False))
+        self.assertEqual(music_brainz_integration.search_albums("dea", typing=True), ([], False, False, 0))
 
         mirror.assert_not_called()
         website.assert_not_called()

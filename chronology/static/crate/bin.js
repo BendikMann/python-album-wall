@@ -1,11 +1,14 @@
+import { BACK, FLIPPED, LEAN, LOOSE, Pack, stand, TIGHT } from "./pack.js";
 import { calm, el, frontOf } from "./parts.js";
 
-const BEHIND = 13, FLIPPED = 5;
+// Of the records further back only the edges can be seen, and those are part of the drawing.
+const BEHIND = 5, BEFORE = 4;
 
 /** The records standing in the crate. `at` is the one facing you; those before it have been flipped towards you. */
 export class Bin {
   records = [];
   at = 0;
+  #fillers = 0;
   #place = 0; // follows `at`, with fractions while a record is falling
   #cards = [];
   #leaving = new Set();
@@ -13,8 +16,9 @@ export class Bin {
   #last = 0;
   #wheel = 0;
 
-  constructor(node, { onTurn, onPull }) {
+  constructor(node, canvas, { onTurn, onPull }) {
     this.node = node;
+    this.pack = new Pack(canvas);
     this.onTurn = onTurn;
     this.onPull = onPull;
     this.#listen();
@@ -22,6 +26,12 @@ export class Bin {
 
   get current() { return this.records[this.at]; }
   get currentNode() { return this.#cards[this.at]?.node; }
+
+  /** Shows this many made-up records behind the real ones. */
+  pad(count) {
+    this.#fillers = count;
+    this.#wake();
+  }
 
   /** Records that were already in the crate stay in it. The rest drop in from above.
    *  @param keepPlace stay at the record that faces you, if it is still there */
@@ -51,7 +61,7 @@ export class Bin {
 
   #card(record) {
     const node = el("button.crate-record", { type: "button", "aria-label": `${record.title} by ${record.artist}, ${record.year}` },
-      frontOf(record), el("span.crate-face.crate-face-back"), el("span.crate-shade"));
+      el("span.crate-shade"));
     node.style.setProperty("--sleeve", record.palette.background);
     node.onclick = () => {
       if (this.#dragged) return;
@@ -83,7 +93,7 @@ export class Bin {
       const down = event.clientY - start.y, left = start.x - event.clientX;
       const way = Math.abs(down) > Math.abs(left) ? down : left;
       if (Math.abs(way) > 10) this.#dragged = true;
-      if (this.#dragged) this.go(start.at + Math.trunc(way / 42));
+      if (this.#dragged) this.go(start.at + Math.trunc(way / 36));
     });
     addEventListener("pointerup", () => (start = null));
   }
@@ -99,6 +109,9 @@ export class Bin {
     this.#last = now;
     const ease = calm() ? 1 : 1 - Math.exp(-time * 11);
     this.#place += (this.at - this.#place) * ease;
+    const unseen = this.records.slice(Math.ceil(this.#place + BEHIND)).reverse();
+    this.pack.show(this.#fillers, unseen.map((record) => record.palette.background));
+
     let busy = Math.abs(this.at - this.#place) > 0.002;
     if (!busy) this.#place = this.at;
 
@@ -113,27 +126,34 @@ export class Bin {
     for (const card of this.#leaving) {
       card.height -= time * (calm() ? 99 : 4);
       if (card.height < -1) { card.node.remove(); this.#leaving.delete(card); }
-      else { card.node.style.opacity = 1 + card.height; card.node.style.translate = `0 ${-card.height * 60}%`; busy = true; }
+      else { card.node.style.opacity = 1 + card.height; card.node.style.translate = `0 ${-card.height * 30}%`; busy = true; }
     }
     this.#frame = busy ? requestAnimationFrame(this.#tick) : 0;
   };
 
-  #pose({ node, height }, depth, isFront) {
-    const shown = depth < BEHIND && depth > -FLIPPED;
-    node.hidden = !shown;
+  #pose(card, depth, isFront) {
+    const { node, height } = card;
+    const isShown = depth < BEHIND && depth > -BEFORE;
+    if (node.hidden === isShown) node.hidden = !isShown;
+    if (!isShown) return;
+    // The picture is only needed for records that are, or could soon be, in front.
+    if (!card.hasFront && depth < 3) { card.hasFront = true; node.prepend(frontOf(card.record)); }
+
+    const clamp = (value) => Math.min(1, Math.max(0, value));
+    const fallen = clamp(-depth) ** 2 * (3 - 2 * clamp(-depth)), near = clamp(1 - Math.abs(depth));
+    const behind = this.records.length - 1 - card.spot;
+    const place = BACK + this.#fillers * TIGHT + Math.max(0, behind) * LOOSE;
+    const pile = FLIPPED.z + 0.014 * Math.min(3, Math.max(0, -depth - 1));
+    // The one that faces you stands up a little, so that you see the edges of those behind it.
+    const transform = stand(
+      place + (pile - place) * fallen, LEAN - near * 5 * (1 - fallen) + fallen * (FLIPPED.lean - LEAN), near * 0.03 + height * 0.7);
+    if (transform === card.transform) return;
+    card.transform = transform;
+    node.style.transform = transform;
+    node.style.opacity = height > 0 ? 1 - height : 1;
+    node.style.zIndex = String(depth > -0.5 ? 100 - Math.round(depth * 4) : 200 + Math.round(-depth * 4));
+    node.style.setProperty("--dark", (Math.min(0.35, Math.max(0, depth) * 0.12) + fallen * 0.3).toFixed(2));
     if (node.tabIndex !== (isFront ? 0 : -1)) node.tabIndex = isFront ? 0 : -1;
     node.toggleAttribute("aria-current", isFront);
-    if (!shown) return;
-    // Those behind lean back. A flipped one falls towards you and rests against the front of the crate.
-    const fallen = Math.min(1, Math.max(0, -depth));
-    const pile = Math.max(0, -depth - 1);
-    const angle = depth >= 0 ? 7 : 7 - 75 * fallen * fallen * (3 - 2 * fallen) + pile * 2;
-    const z = depth >= 0 ? -depth * 0.125 : 0.05 * fallen + pile * -0.02;
-    const nudge = isFront && depth < 0.4 ? 0.02 : 0;
-    node.style.opacity = height > 0 ? 1 - height : 1;
-    node.style.zIndex = String(100 - Math.round(depth * 4));
-    node.style.transform =
-      `translateY(calc(var(--size) * ${(-height * 0.9 - nudge).toFixed(4)})) translateZ(calc(var(--size) * ${z.toFixed(4)})) rotateX(${angle.toFixed(2)}deg)`;
-    node.style.setProperty("--dark", Math.min(0.78, Math.max(0, depth) * 0.09 + fallen * 0.35).toFixed(3));
   }
 }

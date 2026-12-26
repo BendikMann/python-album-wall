@@ -49,6 +49,16 @@ def search(words):
     return _find(" ".join(f'"{word}"' for word in words) + "*")
 
 
+def count(words):
+    """How many albums search could return if it returned them all."""
+    try:
+        with _open() as index:
+            query = " ".join(f'"{word}"' for word in words) + "*"
+            return index.execute("SELECT count(*) FROM words WHERE words MATCH ?", (query,)).fetchone()[0]
+    except sqlite3.Error:
+        return 0
+
+
 def search_misspelled(words):
     """Like search, but every word may also be one that is written almost the same."""
     try:

@@ -80,6 +80,8 @@ class Found(NamedTuple):
     finished: bool = True
     # True when nothing has the words that were written, and these are only spelled almost like them.
     guessed: bool = False
+    # How many albums have the words, which can be far more than are returned.
+    total: int = 0
 
 
 def search_albums(query: str, limit=24, typing=False, ticket=None) -> Found:
@@ -96,20 +98,26 @@ def search_albums(query: str, limit=24, typing=False, ticket=None) -> Found:
     has_mirror = musicbrainz_mirror.is_configured()
     known = _search_index(query, limit) if has_mirror else []
     if len(known) >= ENOUGH:
-        return Found(_as_albums(known, query, limit))
+        return _found(known, query, limit, total=album_index.count(album_index.words_of(query)))
     if typing and has_mirror:
-        return Found(_as_albums(known, query, limit), finished=False)
+        return _found(known, query, limit, finished=False)
 
     ticket.check()
     rows = known + _search_mirror(query, limit, ticket) if has_mirror else []
     ticket.check()
     if rows:
-        return Found(_as_albums(rows, query, limit))
+        return _found(rows, query, limit)
     if has_mirror:
         similar = _search_index(query, limit, misspelled=True)
         if similar:
-            return Found(_as_albums(similar, query, limit), guessed=True)
-    return Found(_search_website(query, limit, ticket))
+            return _found(similar, query, limit, guessed=True)
+    albums = _search_website(query, limit, ticket)
+    return Found(albums, total=len(albums))
+
+
+def _found(rows: list[dict], query: str, limit: int, total=0, **more) -> Found:
+    albums = _as_albums(rows, query, limit)
+    return Found(albums, total=max(total, len(albums)), **more)
 
 
 def _search_index(query: str, limit: int, misspelled=False) -> list[dict]:
