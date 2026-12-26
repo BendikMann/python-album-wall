@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}Favorite History{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h2>Favorite album history for {{ year }}</h2>
+
+  {% if lookup_failed %}
+    <p class="alert alert--error">Some albums could not be loaded from MusicBrainz. Please try again later.</p>
+  {% endif %}
+
+  {% if releases %}
+    <div class="album-grid">
+      {% for release in releases %}
+        <article class="album-card">
+          <img src="{% url "album-cover" release.id %}" alt="Cover art for {{ release.title|default:release.id }}" width="200" height="200">
+          <p><strong>{{ release.title|default:release.id }}</strong></p>
+          <p class="muted">Submitted: {{ release.submission_date }}</p>
+        </article>
+      {% endfor %}
+    </div>
+  {% elif not lookup_failed %}
+    <p class="muted">No submissions found for {{ year }}.</p>
+  {% endif %}
+
+  <p style="margin-top: 1rem;"><a href="{% url "user-view" username %}">Back to profile</a></p>
+</section>
+{% endblock %}

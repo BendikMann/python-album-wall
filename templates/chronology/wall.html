@@ -1,0 +1,39 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ wall_owner.username }} · Album Wall</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{ link.text }}">
+  <link rel="canonical" href="{{ link.address }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Album Wall">
+  <meta property="og:title" content="{{ link.title }}">
+  <meta property="og:description" content="{{ link.text }}">
+  <meta property="og:url" content="{{ link.address }}">
+  <meta property="og:image" content="{{ link.image }}">
+  <meta property="og:image:type" content="image/jpeg">
+  {% if link.width %}<meta property="og:image:width" content="{{ link.width|stringformat:"d" }}">
+  <meta property="og:image:height" content="{{ link.height|stringformat:"d" }}">{% endif %}
+  <meta property="og:image:alt" content="{{ link.image_text }}">
+  <meta name="twitter:card" content="{{ link.card }}">
+  <link rel="stylesheet" href="{% static "wall/wall.css" %}">
+  <script type="module" src="{% static "wall/wall.js" %}"></script>
+</head>
+<body>
+{# The page is built by frontend/src/main.ts. The list is for browsers without scripts. #}
+<main id="wall" data-src="{% url "wall-api" wall_owner.username %}" data-crate="{% static "crate/crate.js" %}" data-add="{% url "album-search" %}" data-account="{% url "profile" %}" data-join="{% url "signup" %}"{% if user.is_authenticated %} data-me="{% url "user-view" user.username %}"{% endif %}{% if tv %} data-tv{% endif %}>
+  <p id="notice" role="status">Hanging the records</p>
+  <noscript>
+    <h1>{{ wall_owner.username }}’s records</h1>
+    {% if lookup_failed %}<p>Some albums could not be loaded from MusicBrainz. Please try again later.</p>{% endif %}
+    <ul>
+      {% for item in yearly_favorite_cards %}
+        <li><a href="{% url "user-year-view" wall_owner.username item.date.year %}">{{ item.date.year }}: {{ item.title|default:item.id }}</a></li>
+      {% endfor %}
+    </ul>
+    {% if not yearly_favorite_cards and not lookup_failed %}<p>{% if wall_owner == user %}You have{% else %}This user has{% endif %} not saved any favorite albums yet.</p>{% endif %}
+  </noscript>
+</main>
+</body>
+</html>

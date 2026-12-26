@@ -1,23 +1,21 @@
+import re
 from datetime import datetime
-import shutil
-import tempfile
 from uuid import uuid4
 
 from django.contrib.auth.models import User
-from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.core import mail
+from django.core.cache import cache
+from django.test import Client, TestCase
 from django.test.utils import override_settings
 from django.urls import reverse
 from django.utils import timezone
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from chronology.models import FavoriteAlbum
+from chronology.testing import FakeMusicBrainz
+from music_brainz_integration import Release
 
-TEST_MEDIA_ROOT = tempfile.mkdtemp()
 
-
-@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
 class AuthViewTests(TestCase):
     def test_signup_and_login_use_email_as_identifier(self):
         email = "tester@example.com"
@@ -30,6 +28,7 @@ class AuthViewTests(TestCase):
         response = self.client.post(
             reverse("signup"),
             {
+                "username": "tester",
                 "email": email,
                 "password1": password,
                 "password2": password,
@@ -38,7 +37,7 @@ class AuthViewTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(User.objects.filter(username=email, email=email).exists())
+        self.assertTrue(User.objects.filter(username="tester", email=email).exists())
         self.assertContains(response, "Log in")
 
         self.client.logout()
@@ -56,29 +55,136 @@ class AuthViewTests(TestCase):
         self.assertTrue(login_response.context["user"].is_authenticated)
         self.assertEqual(login_response.context["user"].email, email)
 
+    def test_logout_returns_to_homepage(self):
+        self.client.force_login(User.objects.create_user(username="tester"))
 
-@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
-class ProfileViewTests(TestCase):
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(TEST_MEDIA_ROOT, ignore_errors=True)
-        super().tearDownClass()
+        response = self.client.post(reverse("logout"))
 
+        self.assertRedirects(response, reverse("home"))
+
+
+class UsernameTests(TestCase):
+    def _sign_up(self, username, email="new@example.com"):
+        return self.client.post(
+            reverse("signup"),
+            {"username": username, "email": email, "password1": "zebra-lamp-91", "password2": "zebra-lamp-91"},
+        )
+
+    def test_signup_rejects_unusable_usernames(self):
+        User.objects.create_user(username="taken")
+
+        for username in ("me@example.com", "a/b", "two words", "TAKEN", "", "x" * 31):
+            with self.subTest(username=username):
+                response = self._sign_up(username)
+                self.assertIn("username", response.context["form"].errors)
+                self.assertFalse(User.objects.filter(email="new@example.com").exists())
+
+    def test_older_account_picks_a_username_and_keeps_its_login(self):
+        for email in ("old@example.com", ""):
+            with self.subTest(email=email):
+                user = User.objects.create_user(username="old@example.com", email=email, password="secret123")
+                self.client.login(username="old@example.com", password="secret123")
+
+                response = self.client.get(reverse("album-search"))
+                self.assertRedirects(response, f"{reverse('choose-username')}?next={reverse('album-search')}")
+
+                response = self.client.post(response.url, {"username": "old-timer"})
+                self.assertRedirects(response, reverse("album-search"))
+                user.refresh_from_db()
+                self.assertEqual((user.username, user.email), ("old-timer", "old@example.com"))
+
+                self.client.logout()
+                self.assertTrue(self.client.login(username="old@example.com", password="secret123"))
+                user.delete()
+
+    def test_older_account_cannot_pick_a_taken_username(self):
+        User.objects.create_user(username="taken")
+        user = User.objects.create_user(username="old@example.com")
+        self.client.force_login(user)
+
+        response = self.client.post(reverse("choose-username"), {"username": "Taken"})
+
+        self.assertContains(response, "A user with that username already exists.")
+        user.refresh_from_db()
+        self.assertEqual(user.username, "old@example.com")
+
+    def test_older_account_can_still_log_out(self):
+        self.client.force_login(User.objects.create_user(username="old@example.com"))
+
+        self.assertRedirects(self.client.post(reverse("logout")), reverse("home"))
+
+    def test_username_cannot_be_picked_twice(self):
+        self.client.force_login(User.objects.create_user(username="tester"))
+
+        response = self.client.post(reverse("choose-username"), {"username": "other"})
+
+        self.assertRedirects(response, reverse("profile"))
+        self.assertTrue(User.objects.filter(username="tester").exists())
+
+    def test_username_page_requires_login(self):
+        response = self.client.get(reverse("choose-username"))
+
+        self.assertIn(reverse("login"), response.url)
+
+
+@override_settings(PASSWORD_RESETS_PER_ADDRESS=2, PASSWORD_RESETS_IN_TOTAL=3)
+class PasswordResetTests(TestCase):
     def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(username="tester", email="tester@example.com", password="secret123")
+
+    def _request_reset(self, email="tester@example.com"):
+        return self.client.post(reverse("password_reset"), {"email": email}, follow=True)
+
+    def test_reset_link_changes_the_password_once(self):
+        self.assertContains(self.client.get(reverse("login")), reverse("password_reset"))
+        self.assertContains(self._request_reset("Tester@example.com"), "Check your email")
+
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ["tester@example.com"])
+        self.assertEqual(message.subject, "Choose a new Album Wall password")
+        link = re.search(r"http://testserver(/\S+)", message.body).group(1)
+
+        form_page = self.client.get(link, follow=True)
+        self.assertContains(form_page, "Choose a new password")
+        response = self.client.post(
+            form_page.request["PATH_INFO"],
+            {"new_password1": "zebra-lamp-91", "new_password2": "zebra-lamp-91"},
+            follow=True,
+        )
+
+        self.assertContains(response, "Password changed")
+        self.assertTrue(self.client.login(username="tester@example.com", password="zebra-lamp-91"))
+        self.assertContains(Client().get(link, follow=True), "This link no longer works")
+
+    def test_unknown_email_gets_the_same_answer(self):
+        self.assertContains(self._request_reset("nobody@example.com"), "Check your email")
+        self.assertEqual(mail.outbox, [])
+
+    def test_failure_to_send_is_not_shown(self):
+        with patch("django.core.mail.EmailMultiAlternatives.send", side_effect=OSError("down")):
+            with self.assertLogs("django.contrib.auth", "ERROR"):
+                self.assertContains(self._request_reset(), "Check your email")
+
+    def test_emails_are_limited_per_address_and_in_total(self):
+        User.objects.create_user(username="other", email="other@example.com", password="secret123")
+
+        with self.assertLogs("accounts.forms", "WARNING"):
+            for email in ("tester@example.com",) * 3 + ("other@example.com",) * 2:
+                self.assertContains(self._request_reset(email), "Check your email")
+
+        self.assertEqual([m.to[0] for m in mail.outbox], ["tester@example.com"] * 2 + ["other@example.com"])
+
+
+class ProfileViewTests(FakeMusicBrainz, TestCase):
+    def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(username="tester", password="secret123")
         self.client.login(username="tester", password="secret123")
-        self.release_titles = {}
 
-        self.release_info_patcher = patch("accounts.views.get_release_information", side_effect=self._fake_release_information)
-        self.release_info_patcher.start()
-        self.addCleanup(self.release_info_patcher.stop)
-
-    def _fake_release_information(self, release_id):
-        favorite = FavoriteAlbum.objects.get(author=self.user, release=release_id)
-        return SimpleNamespace(
-            id=str(favorite.release),
-            title=self.release_titles.get(str(favorite.release), "Unknown Favorite"),
-            date=None if self.release_titles.get(str(favorite.release)) == "Undated Favorite" else favorite.submission_date,
+    def _place(self, favorite, title, year):
+        self.releases[favorite.release] = Release(
+            str(favorite.release), title, "Artist", datetime(year, 1, 1) if year else None
         )
 
     def test_profile_shows_latest_favorite_album_for_each_year(self):
@@ -97,9 +203,9 @@ class ProfileViewTests(TestCase):
             release=uuid4(),
             release_group=uuid4(),
         )
-        self.release_titles[str(older_favorite.release)] = "Older Favorite"
-        self.release_titles[str(latest_favorite.release)] = "Latest Favorite"
-        self.release_titles[str(previous_year_favorite.release)] = "Previous Year Favorite"
+        self._place(older_favorite, "Older Favorite", 2025)
+        self._place(latest_favorite, "Latest Favorite", 2025)
+        self._place(previous_year_favorite, "Previous Year Favorite", 2024)
 
         FavoriteAlbum.objects.filter(pk=older_favorite.pk).update(
             submission_date=timezone.make_aware(datetime(2025, 1, 10, 12, 0, 0))
@@ -137,8 +243,8 @@ class ProfileViewTests(TestCase):
             release=uuid4(),
             release_group=uuid4(),
         )
-        self.release_titles[str(undated_favorite.release)] = "Undated Favorite"
-        self.release_titles[str(dated_favorite.release)] = "Dated Favorite"
+        self._place(undated_favorite, "Undated Favorite", None)
+        self._place(dated_favorite, "Dated Favorite", 2025)
 
         FavoriteAlbum.objects.filter(pk=undated_favorite.pk).update(
             submission_date=timezone.make_aware(datetime(2025, 2, 10, 12, 0, 0))
@@ -159,7 +265,7 @@ class ProfileViewTests(TestCase):
             release=uuid4(),
             release_group=uuid4(),
         )
-        self.release_titles[str(favorite.release)] = "Favorite in 2025"
+        self._place(favorite, "Favorite in 2025", 2025)
         FavoriteAlbum.objects.filter(pk=favorite.pk).update(
             submission_date=timezone.make_aware(datetime(2025, 6, 1, 9, 0, 0))
         )
@@ -185,9 +291,9 @@ class ProfileViewTests(TestCase):
             release=uuid4(),
             release_group=uuid4(),
         )
-        self.release_titles[str(first.release)] = "First 2025"
-        self.release_titles[str(latest.release)] = "Latest 2025"
-        self.release_titles[str(other_year.release)] = "Other Year"
+        self._place(first, "First 2025", 2025)
+        self._place(latest, "Latest 2025", 2025)
+        self._place(other_year, "Other Year", 2024)
 
         FavoriteAlbum.objects.filter(pk=first.pk).update(
             submission_date=timezone.make_aware(datetime(2025, 1, 10, 12, 0, 0))
