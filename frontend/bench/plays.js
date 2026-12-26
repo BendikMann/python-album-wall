@@ -51,4 +51,17 @@
     { name: "change rooms", frames: 80, start: () => { was = wall().styleId; wall().setStyle(was === "bar" ? "cabin" : "bar"); } },
     { name: "change rooms back", frames: 80, start: () => wall().setStyle(was) },
   ];
+
+  // The crate for adding records. It is part of the page, so nothing says what painting it would take.
+  const press = (key) => document.querySelector("dialog.crate").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })), tap = (what) => document.querySelector(what).click();
+  window.cratePlays = [
+    { name: "open the crate", frames: 100, start: async () => {
+      const w = wall(), { openCrate } = await import("/crate/crate.js");
+      openCrate({ wall: { data: () => w.contents, slot: (y) => w.slot(y), add: (a) => w.add(a), remove: (id) => w.remove(id) } });
+    } },
+    { name: "flip through the crate", frames: 110, start: async () => { document.activeElement?.blur(); for (let i = 0; i < 9; i++) { press("ArrowRight"); await window.phone.wait(9); } } },
+    { name: "pull a record out", frames: 70, start: () => tap(".crate-tag button") },
+    { name: "put it back in the crate", frames: 60, start: () => tap(".crate-answers button:last-child") },
+    { name: "close the crate", frames: 40, start: () => tap(".crate-leave") },
+  ];
 })();

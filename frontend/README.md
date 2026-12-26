@@ -30,6 +30,7 @@ commit them after every change here.
 | `light.ts` | How light falls in each setting |
 | `postcards.ts` | The postcards from other walls |
 | `welcome.ts` | Keeps the note on the home page in its place on the wall |
+| `printing.ts`, `printer.ts` | Printing albums in a worker, beside the page |
 | `art.ts`, `designs.ts` | Painted covers, used when a picture is missing and for the samples |
 
 **To add a setting,** write another `RoomStyle` in `rooms.ts` and put it in `styles`. It says how many
@@ -47,14 +48,52 @@ records down, and `#cabin-still` stays put. Both hide every control.
 `/tv/<username>/` opens the display for good: clicks and Escape don't end it, and it waits for the server when that
 is off. Every display looks for new favorites every 5 minutes. A still view stops drawing once nothing moves.
 
-**Staying smooth on phones.** Walking along the wall and picking up an album must never wait for something:
+**Smoothness.** The goal is 60 frames a second on a mid-priced phone, whatever someone does. `npm run bench` checks it:
 
+```
+npm run bench                                 # every room, about eight minutes
+npm run bench -- cabin                        # one room, about two and a half
+npm run bench -- cabin --why                  # also says what the page was busy with
+npm run bench -- --browser=msedge --card      # paints on this computer's graphics card
+npm run bench -- --json=results.json
+```
+
+It opens the built wall in an emulated phone with 45 years of records and covers as large as the site's, plays
+everything that people do, and ends with an error if something misses the goal. Close other programs first. It uses Edge
+on Windows and Chrome elsewhere.
+
+The phone is a Samsung Galaxy A54:
+
+| Limit | Value | Why |
+| --- | --- | --- |
+| Screen | 412 × 785 at 2.625 | Its screen, less Chrome's bars |
+| Processor | Index 400 | [Lighthouse](https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md) puts mid-priced phones at 125 to 800. The computer is measured first and slowed to match |
+| Graphics | 150 billion sums a second | A guess: half of what its Mali-G68 MP5 can do on paper |
+| Pictures sent | 1 GB a second | A guess, on the low side |
+| Graphics memory | 384 MB | What the wall may use at most |
+
+What the columns mean:
+
+- `fps`, `slowest`, `missed`: how often a new frame was ready in time, with the page's own work slowed down. The goal is
+  57 or more, and no frame later than 34 ms. Everything runs three times and the middle result counts.
+- `paint`, `most`: how long the phone's graphics would take for a frame, in ms. A browser can't slow graphics down, so a few
+  frames are painted here, timed, and scaled by how fast this computer paints a test surface. The goal is under 16.7.
+- `send`: ms to send the largest picture of the play to the graphics.
+- `work`: ms the page works on a frame. This is a slow frame, not the average.
+
+The `paint` column is an estimate. It is good for comparing versions, and only a real phone can say how true it is.
+The crate has no `paint`, and may be a little slower (50 frames a second), because without a graphics card the
+browser paints the page on the processor too.
+
+What keeps the wall smooth:
+
+- A worker prints the albums (`printing.ts`), and large prints go to the graphics card in strips, one in each frame.
+- The other rooms are built in small steps while nothing moves (`prepare` in `wall.ts`). That is why `build` in a
+  `RoomStyle` is a generator: put a `yield` after everything that takes long.
 - Walls of planks, bricks or tiles are built from real pieces once, photographed, and shown as one flat sheet.
 - The light of neon and lit shelves is painted once for each layout (`glow` in `neon.ts`).
-- Shadows are only drawn again when a record moves.
+- Shadows are only drawn again when a record on the wall moves.
 - Everything that shares a material is one object (`Kit` in `surfaces.ts`).
-- Pictures go to the graphics card before they come into view (`upload` in `sleeve.ts`), and the parts of a held
-  album are printed after it has reached the viewer.
 - All materials have a picture, if only a white one, so that they share a few shaders which are ready beforehand.
 
 **Pictures.** `wall.picture(width, height)` renders the wall as a JPEG of any size, for wallpapers and link previews.

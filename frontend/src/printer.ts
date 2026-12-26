@@ -3,30 +3,37 @@ import type { Album } from "./data";
 
 /** Prints parts of albums away from the page, so that nothing on it has to wait. See printing.ts. */
 
-export type Order = { fonts: Record<string, string> } | { id: number; album: Album; part: Part; size: number; disc: number; flip: boolean; pictures: [string, ImageBitmap][] };
-export type Print = { id: number; bitmap?: ImageBitmap };
+export type Order = { fonts: Record<string, string> } | { id: number; album: Album; part: Part; size: number; disc: number; flip: boolean; strips: number; pictures: [url: string, strips: ImageBitmap[]][] };
+export type Print = { id: number; bitmaps?: ImageBitmap[] };
 
 const desk = self as unknown as { fonts: FontFaceSet; postMessage(m: Print, moved?: Transferable[]): void };
 let fonts: Promise<unknown> = Promise.resolve(), line: Promise<unknown> = Promise.resolve();
+
+function joined(strips: ImageBitmap[]) {
+  const canvas = new OffscreenCanvas(strips[0].width, strips.reduce((sum, s) => sum + s.height, 0)), g = canvas.getContext("2d")!;
+  let y = 0;
+  for (const strip of strips) { g.drawImage(strip, 0, y); y += strip.height; strip.close(); }
+  return canvas;
+}
 
 addEventListener("message", ({ data }: MessageEvent<Order>) => {
   if ("fonts" in data) {
     fonts = Promise.allSettled(Object.entries(data.fonts).map(async ([name, url]) => { desk.fonts.add(await new FontFace(name, `url(${url})`).load()); }));
     return;
   }
-  const { id, album, part, size, disc, flip, pictures } = data;
+  const { id, album, part, size, disc, flip, strips, pictures } = data;
   line = line.then(async () => {
     try {
       await fonts;
-      for (const [url, picture] of pictures) given.set(url, picture);
+      for (const [url, parts] of pictures) given.set(url, joined(parts));
       const canvas = await printPart(album, part, size, disc);
       // Graphics cards want their pictures upside down, and can't turn this kind by themselves.
-      const bitmap = await createImageBitmap(canvas, { imageOrientation: flip ? "flipY" : "from-image", premultiplyAlpha: flip ? "none" : "default" });
-      desk.postMessage({ id, bitmap }, [bitmap]);
+      const from = (i: number) => Math.round((size * i) / strips), bitmaps = await Promise.all(Array.from({ length: strips }, (_, i) => createImageBitmap(canvas, 0, from(i), size, from(i + 1) - from(i), { imageOrientation: flip ? "flipY" : "from-image", premultiplyAlpha: flip ? "none" : "default" })));
+      desk.postMessage({ id, bitmaps }, bitmaps);
     } catch {
       desk.postMessage({ id }); // the page prints it instead
     } finally {
-      for (const [url, picture] of pictures) { given.delete(url); picture.close(); }
+      for (const [url] of pictures) given.delete(url);
     }
   });
 });

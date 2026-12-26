@@ -21,9 +21,9 @@ export async function printPart(album: Album, part: Part, size: number, disc = 0
 }
 
 /** Pictures that came along with an order, by address. */
-export const given = new Map<string, ImageBitmap>();
+export const given = new Map<string, OffscreenCanvas>();
 
-export async function loadPicture(picture: Picture, size: number): Promise<HTMLImageElement | ImageBitmap | null> {
+export async function loadPicture(picture: Picture, size: number): Promise<HTMLImageElement | ImageBitmap | OffscreenCanvas | null> {
   const address = size > 640 ? picture.large : picture.small;
   if (given.has(address)) return given.get(address)!;
   if (typeof Image === "undefined") {

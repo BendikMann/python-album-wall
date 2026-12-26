@@ -371,7 +371,7 @@ export class AlbumWall {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    setCloseUp(Math.min(w, h) * this.renderer.getPixelRatio() * 1.1);
+    setCloseUp(Math.min(w, h) * this.renderer.getPixelRatio());
     if (first || wasPortrait !== this.camera.aspect < 1) this.arrange();
     const half = this.wallDistance() * TAN * this.camera.aspect;
     const low = this.layout.left - 0.95 + half, high = this.layout.right + BESIDE + (this.mode === "wall" ? this.extension?.width(this.sleeveSize()) ?? 0 : 0) - half;

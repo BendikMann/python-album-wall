@@ -4,7 +4,7 @@ import type { Sheet } from "./canvas";
 import type { Album } from "./data";
 import { lit } from "./light";
 import { blend, clamp, hash, rng } from "./noise";
-import { print } from "./printing";
+import { print, printStrips } from "./printing";
 import { white } from "./surfaces";
 
 /** One album as an object: cover, fold, paper sleeves and records. Sizes are in sleeves (1 = 12 inches). */
@@ -49,6 +49,30 @@ export async function upload(texture: THREE.Texture) {
   await pause(16);
   renderer?.initTexture(texture);
   return texture;
+}
+
+/** Sends a large print to the graphics card strip by strip, one in each frame. */
+async function uploadStrips(prints: Sheet[] | ImageBitmap[], size: number) {
+  if (!renderer || prints.length < 2) return upload(asTexture(prints[0]));
+  const whole = new THREE.Texture({ width: size, height: size } as unknown as HTMLImageElement);
+  whole.colorSpace = THREE.SRGBColorSpace;
+  whole.anisotropy = maxAnisotropy;
+  whole.flipY = false;
+  whole.source.dataReady = false; // only makes room for it
+  whole.needsUpdate = true;
+  await pause(16);
+  renderer.initTexture(whole);
+  whole.generateMipmaps = false;
+  let bottom = size;
+  for (const [i, print] of prints.entries()) {
+    await pause(16);
+    const strip = asTexture(print);
+    strip.generateMipmaps = false;
+    whole.generateMipmaps = i === prints.length - 1; // the smaller versions are made from the finished one
+    renderer.copyTextureToTexture(strip, whole, null, new THREE.Vector2(0, (bottom -= print.height)));
+    strip.dispose();
+  }
+  return whole;
 }
 
 export function asTexture(canvas: Sheet | ImageBitmap) {
@@ -163,6 +187,10 @@ export class Sleeve {
   }
 
   get inHand() { return !!this.detail; }
+  private get settled() {
+    return this.root.position.distanceToSquared(this.goal.position) < 0.0004 && Math.abs(this.root.quaternion.dot(this.goal.quaternion)) > 0.99999
+      && Math.abs(this.fold - +this.open) < 0.01 && Math.abs(this.pull - +this.pulled) < 0.01;
+  }
 
   /** Makes the parts that only matter up close. They are thrown away again when it goes back. */
   pickUp() {
@@ -221,7 +249,10 @@ export class Sleeve {
 
     const add = async (part: Part, size: number, use: (map: THREE.Texture) => void, disc = 0) => {
       if (this.detail !== detail) return;
-      const map = await upload(asTexture(await print(album, part, size, disc, true)));
+      // Reading a drawing takes the page a moment, so that waits until nothing moves.
+      const picture = part === "sleeve" ? album.discs[disc]?.sleeve : part === "label" ? null : album.art[part];
+      for (let i = 0; picture?.source === "designed" && !this.settled && i < 30; i++) await pause(50);
+      const map = await uploadStrips(await printStrips(album, part, size, disc, true, size > 640 ? 4 : 1), size);
       if (this.detail !== detail) return map.dispose();
       use(map);
       // Leave some time between parts, so that a turn or a fold stays smooth.
