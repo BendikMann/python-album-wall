@@ -82,10 +82,20 @@ const processor = () => desk.evaluate(() => {
     + run((n) => { const [from, to] = n % 2 ? [b, a] : [a, b]; for (let j = 0; j < from.length; j++) to[j] = from[j]; })) / 2;
 });
 await processor();
-const fast = await processor(), slowdown = Math.max(1, fast / PHONE.processor);
-await wire.send("Emulation.setCPUThrottlingRate", { rate: slowdown });
-const slowed = await processor();
-await wire.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+let fast, slowed;
+/**
+ * How many times to slow a page down now. This computer isn't equally fast all the time, so it is worked out again before
+ * every round. Slowing down is itself not exact, so the result is measured and corrected once.
+ */
+async function pace() {
+  fast = await processor();
+  const first = Math.max(1, fast / PHONE.processor);
+  await wire.send("Emulation.setCPUThrottlingRate", { rate: first });
+  slowed = await processor();
+  await wire.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  return Math.max(1, (first * slowed) / PHONE.processor);
+}
+const slowdown = await pace();
 /**
  * Nanoseconds that the graphics here take for one dot of a surface like the wall's: about 1200 sums and 20 looks at a
  * picture. The phone does its looks beside its sums, so there the sums decide.
@@ -136,8 +146,6 @@ for (const [name, data] of pictures) covers.set(name, Buffer.from(data.split(","
 covers.set("drawing.svg", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200" width="1200" height="1200"><rect width="1200" height="1200" fill="#2f3e46"/>
 <image href="${pictures[1][1]}" x="-500" y="-420" width="2200" height="2200"/><rect width="1200" height="1200" fill="#2f3e46" opacity=".45"/>
 ${Array.from({ length: 24 }, (_, i) => `<text x="${i % 2 ? 640 : 100}" y="${300 + (i >> 1) * 60}" font-size="34" font-family="Georgia, serif" fill="#f4ead6">${i + 1}. A song with some name</text>`).join("")}</svg>`);
-/** This computer isn't equally fast all the time, so before a page is opened it is measured again. */
-const speed = processor;
 
 console.log(`${PHONE.name}: processor slowed ${slowdown.toFixed(1)} times (index ${Math.round(fast)}, slowed ${Math.round(slowed)}, goal ${PHONE.processor}), `
   + `painting here takes ${(dot / there).toFixed(1)} times as long as there (${dot.toFixed(1)} and ${there.toFixed(1)} ns a dot)\n`);
@@ -214,7 +222,7 @@ for (const room of rooms) {
   for (const [name, address] of room === rooms[0] ? [["first 15 s on a wall", "wall"], ["first 15 s at home", "home"]] : [["first 15 s on a wall", "wall"]]) {
     const visits = [], looks = [];
     for (let round = 0; round < 3 || (round < 7 && (round % 2 || slowStart(visits) || (looks.length && late(looks)))); round++) {
-      const stranger = await browser.newContext(PHONE.view), { page, watch } = await open(`${address}#${room}`, stranger, Math.max(1, (await speed()) / PHONE.processor));
+      const stranger = await browser.newContext(PHONE.view), { page, watch } = await open(`${address}#${room}`, stranger, await pace());
       await page.waitForFunction(() => window.albumWall && phone.frames.some((f) => f.drew), null, { timeout: 90000, polling: 50 });
       await watch(true);
       const { frames, STEP } = await page.evaluate(async () => { const from = phone.frames.findIndex((f) => f.drew); await phone.wait(900); return { frames: phone.frames.slice(from), STEP: phone.STEP }; });
@@ -238,7 +246,6 @@ for (const room of rooms) {
   if (flag("first")) { report(room, rows); await page.close(); continue; }
 
   // A long wall arrives, and someone walks along it while its covers are still coming in.
-  await slow(slowdown);
   await watch(true);
   const arrive = () => page.evaluate(async () => {
     albumWall.show(manyRecords(), albumWall.styleId);
@@ -250,6 +257,7 @@ for (const room of rooms) {
   });
   const arrivals = [];
   for (let round = 0; round < 3 || (round < 7 && (round % 2 || late(arrivals))); round++) {
+    await slow(await pace());
     const { name, length, frames, STEP } = await arrive();
     arrivals.push({ room, name, ...smooth(frames, length, STEP) });
   }
@@ -258,18 +266,18 @@ for (const room of rooms) {
   await slow(1);
   await page.waitForFunction(() => !albumWall.hanging && (!albumWall.rooms || albumWall.rooms.size === 3), null, { timeout: 60000, polling: 200 }).catch(() => errors.push(`${room}: the other rooms were not ready in time`));
   await page.waitForTimeout(500);
-  await slow(slowdown);
-  await page.waitForTimeout(500);
   // Every play runs three times, because now and then this computer is busy with something else, and up to seven times
   // when something seems to miss the goal. The middle result counts, so a frame that is always late still shows.
   const [first, count] = await page.evaluate(() => [plays.length, plays.length + cratePlays.length]), rounds = [];
-  for (let round = 0; round < 3 || (round < 7 && (round % 2 || rounds.some(late))); round++)
+  for (let round = 0; round < 3 || (round < 7 && (round % 2 || rounds.some(late))); round++) {
+    await slow(await pace());
     for (let n = 0; n < count; n++) {
       await watch(true);
       const { name, length, frames, STEP } = await play(n);
       await watch(false, name);
       (rounds[n] ??= []).push({ room, name, ...smooth(frames, length, STEP, n >= first) });
     }
+  }
   for (const tries of rounds) rows.push(middle(tries));
   await slow(1);
 
@@ -295,8 +303,8 @@ for (const room of rooms) {
     }
     return { out, memory: phone.peak / 1e6, now: phone.bytes / 1e6, ratio: w.renderer.getPixelRatio() };
   }, software ? 12 : 4);
-  // Three times, and the middle one counts. This computer isn't equally fast all the time, so the test surface is painted
-  // before and after each.
+  // Three times, and the quickest counts, as for the test surface: the same frames are painted each time, so a slower one was
+  // disturbed by something else. The surface is painted before and after each, because this computer's speed changes.
   const passes = [];
   let painted, test = await surface();
   for (let n = 0; n < 3; n++) {
@@ -305,7 +313,7 @@ for (const room of rooms) {
     passes.push(Object.fromEntries(Object.entries(painted.out).map(([name, times]) => [name, times.map((t) => t * factor)])));
     test = next;
   }
-  const taken = (name) => [0, 1].map((k) => passes.map((p) => p[name][k]).sort((a, b) => a - b)[1]);
+  const taken = (name) => [0, 1].map((k) => Math.min(...passes.map((p) => p[name][k])));
   memory = Math.max(memory, painted.memory);
   for (const row of rows.filter((r) => !r.start)) {
     // Covers that come in are painted like any others. What painting the crate takes isn't known.

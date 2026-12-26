@@ -1,3 +1,4 @@
+import { pen } from "./canvas";
 import { given, printPart, type Part } from "./art";
 import type { Album } from "./data";
 import { paintGlow, type Lights } from "./glow";
@@ -11,7 +12,7 @@ const desk = self as unknown as { fonts: FontFaceSet; postMessage(m: Print, move
 let fonts: Promise<unknown> = Promise.resolve(), line: Promise<unknown> = Promise.resolve();
 
 function joined(strips: ImageBitmap[]) {
-  const canvas = new OffscreenCanvas(strips[0].width, strips.reduce((sum, s) => sum + s.height, 0)), g = canvas.getContext("2d")!;
+  const canvas = new OffscreenCanvas(strips[0].width, strips.reduce((sum, s) => sum + s.height, 0)), g = pen(canvas);
   let y = 0;
   for (const strip of strips) { g.drawImage(strip, 0, y); y += strip.height; strip.close(); }
   return canvas;

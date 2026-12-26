@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { face } from "./canvas";
+import { face, pen } from "./canvas";
 import { room } from "./light";
 import { bend, gas, glow, tube } from "./neon";
 import type { Area, Pool } from "./glow";
@@ -53,7 +53,7 @@ interface Label { text: string; font: string; x: number; y: number; z: number; h
 /** Letters on a wall or a shelf. All of them are painted on one sheet, so they are drawn in one go. */
 function* labels(items: Label[], wornAway = 0): Steps<THREE.Object3D> {
   if (!items.length) return new THREE.Group(); // a new wall has no years yet
-  const canvas = document.createElement("canvas"), g = canvas.getContext("2d")!, pad = 8, W = 2048;
+  const canvas = document.createElement("canvas"), g = pen(canvas), pad = 8, W = 2048;
   const spots = items.map((l) => {
     const size = Math.min(150, Math.max(64, l.height * 420));
     g.font = `${size}px ${face(l.font)}`;

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { pen } from "./canvas";
 import { lit, type Part } from "./light";
 import { blend, clamp, fbm, noise, parseColor, rng } from "./noise";
 import { asTexture } from "./sleeve";
@@ -30,8 +31,6 @@ export async function bitByBit<T>(steps: Steps<T>, quiet: () => Promise<boolean>
     } while (performance.now() < until);
   }
 }
-/** A canvas that is painted in steps. It is painted without the graphics card, which would have to stop for every step. */
-export const stepwise = (canvas: HTMLCanvasElement) => canvas.getContext("2d", { willReadFrequently: true })!;
 /** What is painted on a canvas often only waits in a list. This does the work now, rather than all of it at the end. */
 export const settle = (g: CanvasRenderingContext2D) => { g.getImageData(0, 0, 1, 1); };
 export type Maps = Pick<THREE.MeshStandardMaterialParameters, "map" | "bumpMap" | "normalMap">;
@@ -40,7 +39,7 @@ export type Maps = Pick<THREE.MeshStandardMaterialParameters, "map" | "bumpMap" 
 function* surface(w: number, h: number, at: (x: number, y: number) => [r: number, g: number, b: number, height: number]): Steps<Maps> {
   const make = () => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
   const color = make(), bump = make();
-  const cg = color.getContext("2d")!, bg = bump.getContext("2d")!;
+  const cg = pen(color), bg = pen(bump);
   const ci = cg.createImageData(w, h), bi = bg.createImageData(w, h);
   for (let y = 0; y < h; y++) {
     if (y % 4 === 3) yield;
@@ -195,7 +194,7 @@ export const painted = (name: string, w: number, h: number, paint: (g: CanvasRen
   atOnce(paintedSlowly(name, w, h, function* (g, random) { paint(g, random); }));
 /** The same for a picture that takes a while. */
 export const paintedSlowly = (name: string, w: number, h: number, paint: (g: CanvasRenderingContext2D, random: () => number) => Steps<void>) => keepSlowly(name, function* () {
-  const canvas = document.createElement("canvas"), g = stepwise(canvas);
+  const canvas = document.createElement("canvas"), g = pen(canvas);
   canvas.width = w; canvas.height = h;
   for (const _ of paint(g, rng(name.length * 7 + w))) { settle(g); yield; }
   const map = asTexture(canvas);

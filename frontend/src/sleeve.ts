@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import type { Part } from "./art";
-import type { Sheet } from "./canvas";
+import { pen, type Sheet } from "./canvas";
 import type { Album } from "./data";
 import { lit } from "./light";
 import { blend, clamp, hash, rng } from "./noise";
 import { print, printStrips } from "./printing";
-import { atOnce, keepSlowly, settle, stepwise, white } from "./surfaces";
+import { atOnce, keepSlowly, settle, white } from "./surfaces";
 
 /** One album as an object: cover, fold, paper sleeves and records. Sizes are in sleeves (1 = 12 inches). */
 
@@ -88,7 +88,7 @@ export async function uploadSlowly(texture: THREE.Texture, pause: () => Promise<
     await pause();
     const canvas = document.createElement("canvas"), strip = new THREE.CanvasTexture(canvas);
     canvas.width = image.width; canvas.height = Math.min(TALL, image.height - y);
-    canvas.getContext("2d", { willReadFrequently: true })!.drawImage(image, 0, -y);
+    pen(canvas).drawImage(image, 0, -y);
     strip.colorSpace = texture.colorSpace;
     strip.generateMipmaps = false;
     texture.generateMipmaps = mipmaps && y + TALL >= image.height;
@@ -113,7 +113,7 @@ export function asTexture(canvas: Sheet | ImageBitmap) {
 const grooves = () => keepSlowly("grooves", function* () {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1024;
-  const g = stepwise(canvas), random = rng(12);
+  const g = pen(canvas), random = rng(12);
   g.fillStyle = "#808080"; g.fillRect(0, 0, 1024, 1024);
   for (let r = 180, n = 1; r < 506; r += 1.6, n++) {
     const v = 95 + random() * 75;
@@ -131,7 +131,7 @@ function sheen() {
   if (sheenMap) return sheenMap;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 512;
-  const g = canvas.getContext("2d")!, fan = g.createConicGradient(0.5, 256, 256);
+  const g = pen(canvas), fan = g.createConicGradient(0.5, 256, 256);
   for (let i = 0; i <= 48; i++) {
     const a = (i / 48) * Math.PI * 2, v = Math.max(0, Math.cos(a * 2)) ** 7 * 0.42 + Math.max(0, Math.cos(a * 2 + 1)) ** 24 * 0.16;
     fan.addColorStop(i / 48, `rgba(255, 236, 210, ${v.toFixed(3)})`);

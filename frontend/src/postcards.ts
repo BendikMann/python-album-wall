@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { print } from "./printing";
 import type { Album, Palette, Picture } from "./data";
 import { type } from "./designs";
-import { face } from "./canvas";
+import { face, pen } from "./canvas";
 import { lit } from "./light";
 import { hash, rng } from "./noise";
 import { asTexture } from "./sleeve";
@@ -154,7 +154,7 @@ function pinned(card: Card) {
   pin.castShadow = true;
   mesh.add(pin);
 
-  paint(canvas.getContext("2d")!, card).then(() => (texture.needsUpdate = true));
+  paint(pen(canvas), card).then(() => (texture.needsUpdate = true));
   return mesh;
 }
 

@@ -1,3 +1,5 @@
+import { pen } from "./canvas";
+
 /** How the wall is framed in a picture, such as a wallpaper or a link preview. */
 
 /** Distances between stacks, and the room around the outer ones. */
@@ -30,7 +32,7 @@ export function finish(view: HTMLCanvasElement, width: number, height: number, e
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const g = canvas.getContext("2d")!;
+  const g = pen(canvas);
   g.drawImage(view, 0, 0, width, height);
   const shade = getComputedStyle(document.body).getPropertyValue("--shade").trim() || "20 12 7";
   g.setTransform(width, 0, 0, height, 0, 0);

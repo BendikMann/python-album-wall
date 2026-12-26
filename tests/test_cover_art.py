@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 from PIL import Image
 
-from chronology import album_loader, cover_art, editions
+from chronology import album_loader, cover_art, cover_design, editions
 from chronology.models import Album
 from chronology.testing import FakeMusicBrainz
 
@@ -148,7 +148,10 @@ class LoadDetailsTests(FakeMusicBrainz, TestCase):
         })
         self.assertTrue(self.album.details_loaded)
         self.assertEqual(self.album.palette["background"][:3], "#fe")
-        response = self._art("back", v=self.album.art_version)
+        # Browsers keep a picture for a month. A scan keeps its address when the drawings change, and a drawing doesn't.
+        self.assertEqual(cover_design.art_version(self.album, "back"), str(self.album.art_version))
+        self.assertTrue(cover_design.art_version(self.album, "sleeve-9").endswith(f".{cover_design.DESIGN}"))
+        response = self._art("back", v=cover_design.art_version(self.album, "back"))
         self.assertEqual(response["Content-Type"], "image/jpeg")
         self.assertIn("max-age=2592000", response["Cache-Control"])
         response.close()

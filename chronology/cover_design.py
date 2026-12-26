@@ -8,10 +8,18 @@ from html import escape
 
 from PIL import Image
 
+# Part of the address of every drawing. Raise it when they change, because browsers keep them for a month.
+DESIGN = 2
+
 SIZE = 1200
 SERIF = "Georgia, 'Times New Roman', 'Noto Serif', serif"
 SANS = "'Helvetica Neue', Helvetica, Arial, 'Noto Sans', sans-serif"
 LIGHT_INK, DARK_INK = "#f4ead6", "#241c16"
+
+
+def art_version(album, face):
+    """What the address of a side ends with. It changes with the picture, and a scan doesn't depend on the design."""
+    return str(album.art_version) if face in album.scans else f"{album.art_version}.{DESIGN}"
 
 
 # Palettes

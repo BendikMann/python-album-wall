@@ -111,7 +111,8 @@ export class AlbumWall {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // Records hang still most of the time, so their shadows are only drawn again when one moves.
     this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    // On the small, dense screen of a phone nobody sees the difference, and there it saves a seventh of the painting.
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia("(pointer: coarse)").matches ? 1.85 : 2));
     printFor(this.renderer);
 
     this.key.castShadow = true;

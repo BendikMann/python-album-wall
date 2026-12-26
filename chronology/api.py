@@ -95,6 +95,6 @@ def album_art(request, release, face):
         response["Content-Security-Policy"] = "default-src 'none'; img-src data:"
 
     # A new version gets a new address. Until everything is loaded, what is behind this one can still change.
-    settled = album.details_loaded and request.GET.get("v") == str(album.art_version)
+    settled = album.details_loaded and request.GET.get("v") == cover_design.art_version(album, face)
     patch_cache_control(response, public=True, max_age=60 * 60 * 24 * 30 if settled else 60)
     return response

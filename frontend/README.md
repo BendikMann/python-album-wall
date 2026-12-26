@@ -68,7 +68,7 @@ The phone is a Samsung Galaxy A54:
 | Limit | Value | Why |
 | --- | --- | --- |
 | Screen | 412 × 785 at 2.625 | Its screen, less Chrome's bars |
-| Processor | Index 400 | [Lighthouse](https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md) puts mid-priced phones at 125 to 800. The computer is measured first and slowed to match |
+| Processor | Index 400 | [Lighthouse](https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md) puts mid-priced phones at 125 to 800. The computer is measured before every round and slowed to match |
 | Graphics | 150 billion sums a second | A guess: half of what its Mali-G68 MP5 can do on paper |
 | Pictures sent | 1 GB a second | A guess, on the low side |
 | Graphics memory | 384 MB | What the wall may use at most |
@@ -82,7 +82,8 @@ What the columns mean:
   arrives and the other rooms are built. Each time that is a browser that has never seen the page. The goal is at most 9
   late frames, one in a hundred, and none later than 67 ms. An idle wall has up to two here, so it can't be none.
 - `paint`, `most`: how long the phone's graphics would take for a frame, in ms. A browser can't slow graphics down, so a few
-  frames are painted here, timed, and scaled by how fast this computer paints a test surface. The goal is under 16.7.
+  frames are painted here three times, the quickest is timed, and scaled by how fast this
+  computer paints a test surface. The goal is under 16.7.
 - `send`: ms to send the largest picture of the play to the graphics.
 - `work`: ms the page works on a frame. This is a slow frame, not the average.
 

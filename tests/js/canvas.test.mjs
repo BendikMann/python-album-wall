@@ -1,0 +1,19 @@
+// Run with: node --test tests/js/canvas.test.mjs
+// The benchmark's emulated phone has no graphics card, so it can't show when something makes one stop. This looks for that instead.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const src = new URL("../../frontend/src/", import.meta.url), read = (name) => readFileSync(new URL(name, src), "utf8");
+
+test("every canvas is painted without the graphics card", () => {
+  for (const name of readdirSync(src).filter((n) => n.endsWith(".ts"))) {
+    const asked = read(name).match(/getContext\(\s*["'`]2d.*/g) ?? [];
+    if (name === "canvas.ts") assert.ok(asked.length === 1 && asked[0].includes("willReadFrequently: true"), "canvas.ts");
+    else assert.deepEqual(asked, [], `${name} should use pen() from canvas.ts`);
+  }
+});
+
+test("the shade over the whole screen has a layer of its own", () => {
+  assert.match(read("ui.css"), /body::after \{[^}]*will-change: opacity/);
+});
