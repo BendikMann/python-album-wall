@@ -11,7 +11,7 @@ page.dataset.mode = "wall";
 host.insertAdjacentHTML("beforeend", markup);
 
 /** Addresses the server gives the page. Without them, the sample collection is shown. */
-const { src, crate } = host.dataset;
+const { src, crate, add } = host.dataset;
 
 const date = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", year: "numeric" });
 const day = (iso: string) => date.format(new Date(iso));
@@ -58,7 +58,7 @@ async function start() {
     item.append(button);
     list.append(item);
     });
-    $("add").hidden = !crate || !data.owner.is_you;
+    $("add").hidden = !(crate || add) || !data.owner.is_you;
     picker.hidden = !!src && !data.owner.is_you;
   }
 
@@ -136,7 +136,8 @@ async function start() {
   click("putback", () => wall.putBack());
   click("back", stepBack);
   click("add", async () => {
-    const { openCrate } = await import(/* @vite-ignore */ crate!);
+    if (!crate) return location.assign(add!);
+    const { openCrate } = await import(/* @vite-ignore */ crate);
     openCrate({
       wall: {
         data: () => wall.contents,

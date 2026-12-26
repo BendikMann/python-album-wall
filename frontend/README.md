@@ -34,7 +34,7 @@ rows it has, its colors and light, and builds its wall and ledges from the layou
 records down, and `#cabin-still` stays put. Both hide every control.
 
 **Adding albums.** `data-crate` on `<main>` is the address of a script that exports `openCrate({ wall })`. With it,
-owners get an "Add a record" button. `wall` has `data()`, `slot(year)`, `add(album)` and `remove(id)`.
+owners get an "Add a record" button. Without it, the button goes to the page named by `data-add`. `wall` has `data()`, `slot(year)`, `add(album)` and `remove(id)`.
 
 **Other things in the room.** `wall.extend()` takes an `Extension` (see `wall.ts`): objects placed past the owner's
 name, which get clicks and are built again for each setting. `visit(username)` in `main.ts` goes to another wall
