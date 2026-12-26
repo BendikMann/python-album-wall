@@ -96,6 +96,8 @@ export class AlbumWall {
   private lastTouch = 0;
   private tour = { step: 0, wait: 8, direction: -1, last: -1 };
   private slow = 0;
+  /** How tall the held album's caption is, in CSS pixels. */
+  captionHeight = 0;
   private ray = new THREE.Raycaster();
   private calm = matchMedia("(prefers-reduced-motion: reduce)");
   private frame = 0;
@@ -736,7 +738,10 @@ export class AlbumWall {
   private frameFor() {
     const wide = this.camera.aspect >= 1.15;
     if (this.mode !== "wall") return { x: [-0.9, 0.9], y: [-0.72, 0.86] };
-    return wide ? { x: [-0.34, 0.95], y: [-0.86, 0.88] } : { x: [-0.93, 0.93], y: [-0.36, 0.9] };
+    if (wide) return { x: [-0.34, 0.95], y: [-0.86, 0.88] };
+    // On upright screens the caption stands below. On a short one it reaches higher, and the album makes room for it.
+    const caption = (2 * this.captionHeight) / (this.canvas.clientHeight || innerHeight) - 1;
+    return { x: [-0.93, 0.93], y: [clamp(caption, -0.36, 0.4), caption > -0.36 ? 0.97 : 0.9] };
   }
 
   private wallPose(stack: Stack3D, sleeve: Sleeve) {
@@ -753,7 +758,8 @@ export class AlbumWall {
   private placeHeld() {
     const { stack, at } = this.held!, { sleeves } = this.stacks[stack], active = sleeves[at];
     const f = this.frameFor(), a = this.camera.aspect, e = active.extent();
-    const tall = active.open || sleeves.length === 1 ? 1.14 : 1.36;
+    // Older ones show above the album. On upright screens the last one takes their room, because there is little of it.
+    const tall = active.open || sleeves.length === 1 || (a < 1.15 && at === sleeves.length - 1) ? 1.14 : 1.36;
     const D = Math.max(tall / ((f.y[1] - f.y[0]) * TAN), (e.width * 1.1) / ((f.x[1] - f.x[0]) * a * TAN));
     const z = Math.max(this.wallDistance(), D + 1.9);
     const center = new THREE.Vector3(
