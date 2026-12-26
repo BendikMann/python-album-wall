@@ -36,18 +36,22 @@ for (const room of ["cabin", "loft", "bar"]) {
     const look = (x, y, height) => {
       camera.position.set(x, y, height / 2 / Math.tan((camera.fov * Math.PI) / 360));
       camera.rotation.set(0, 0, 0);
-      wall.aimLamp(camera);
     };
     const [ledge] = wall.layout.ledges;
     look(0.83, ledge + 0.4, 3.2);
     const empty = shot();
 
-    // Without the ledge and what holds it up. The wall itself is much taller.
-    for (const part of [...wall.roomGroup.children]) {
-      if (!part.isMesh || part.isInstancedMesh) continue;
-      part.geometry.computeBoundingBox();
-      const { min, max } = part.geometry.boundingBox;
-      if (max.y - min.y < 1 && part.position.y < ledge + 0.2) wall.roomGroup.remove(part);
+    for (const part of wall.roomGroup.children) part.visible = part.name === "wall";
+    wall.renderer.shadowMap.needsUpdate = true;
+    // The bar's shelf lights the tiles. Without a shelf there is only a wide, faint light.
+    const glow = wall.roomGroup.children.find((part) => part.userData.glow)?.userData.glow;
+    if (glow) {
+      const { width, height } = glow.image, g = glow.image.getContext("2d"), band = g.createLinearGradient(0, 0, 0, height);
+      for (const [at, light] of [[0, 60], [0.45, 130], [1, 40]]) band.addColorStop(at, `rgb(${light} ${light * 0.87} ${light * 0.77})`);
+      g.globalCompositeOperation = "source-over";
+      g.fillStyle = band;
+      g.fillRect(0, 0, width, height);
+      glow.needsUpdate = true;
     }
     look(1.6, ledge + 0.1, 3.74);
     return { records, empty, bare: shot() };

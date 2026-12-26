@@ -8,10 +8,18 @@ from html import escape
 
 from PIL import Image
 
+# Part of the address of every drawing. Raise it when they change, because browsers keep them for a month.
+DESIGN = 2
+
 SIZE = 1200
 SERIF = "Georgia, 'Times New Roman', 'Noto Serif', serif"
 SANS = "'Helvetica Neue', Helvetica, Arial, 'Noto Sans', sans-serif"
 LIGHT_INK, DARK_INK = "#f4ead6", "#241c16"
+
+
+def art_version(album, face):
+    """What the address of a side ends with. It changes with the picture, and a scan doesn't depend on the design."""
+    return str(album.art_version) if face in album.scans else f"{album.art_version}.{DESIGN}"
 
 
 # Palettes
@@ -145,6 +153,18 @@ def _back(title, artist, released, sides, palette):
     return "".join(parts)
 
 
+def _fold(at, until, darkness):
+    """The shade beside the fold, darkest at the fold itself and gone before anyone can see where it ends."""
+    stops = "".join(
+        f'<stop offset="{i / 8:g}" stop-color="#000" stop-opacity="{darkness * (1 - i / 8) ** 2:.3f}"/>' for i in range(9)
+    )
+    return (
+        f'<defs><linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="{at}" x2="{until}" y1="0" y2="0">'
+        f'{stops}</linearGradient></defs>'
+        f'<rect x="{min(at, until)}" width="{abs(until - at)}" height="1200" fill="url(#fold)"/>'
+    )
+
+
 def _inside_left(title, artist, palette, front_file):
     if not front_file:
         return _front(title, artist, palette)
@@ -154,7 +174,7 @@ def _inside_left(title, artist, palette, front_file):
         f'{_fill(palette["background"])}'
         f'<image href="data:image/jpeg;base64,{picture}" x="-500" y="-420" width="2200" height="2200"/>'
         f'<rect width="100%" height="100%" fill="{palette["background"]}" opacity="0.45"/>'
-        '<rect x="1060" width="140" height="1200" fill="#000" opacity="0.18"/>'
+        f'{_fold(1200, 960, 0.3)}'
     )
 
 
@@ -163,7 +183,7 @@ def _inside_right(title, sides, palette):
     accent = _readable(palette["accent"], ink, palette["background"])
     # Paper in the other tone, so that the inside looks different from the back.
     lines, size = _fit(title, 960, 64, 2)
-    parts = [_fill(ink), '<rect width="110" height="1200" fill="#000" opacity="0.12"/>']
+    parts = [_fill(ink), _fold(0, 200, 0.2)]
     parts += _lines(140, 150, lines, size, palette["background"], SERIF)
     top = 150 + (len(lines) - 1) * size * 1.05 + 90
     parts += _track_columns(sides, top, 1090, palette["background"], accent, left=140)

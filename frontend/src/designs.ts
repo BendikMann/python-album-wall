@@ -1,4 +1,4 @@
-import { face } from "./fonts";
+import { face, pen, sheet } from "./canvas";
 import { blend, fbm, parseColor, type Rng } from "./noise";
 
 /**
@@ -55,9 +55,7 @@ const dunes: Design = (g, c, _r, seed) => {
 
 const blot: Design = (g, c, _r, seed) => {
   fill(g, c[0]);
-  const n = 460, layer = document.createElement("canvas");
-  layer.width = layer.height = n;
-  const lg = layer.getContext("2d")!, img = lg.createImageData(n, n);
+  const n = 460, layer = sheet(n), lg = pen(layer), img = lg.createImageData(n, n);
   const ink = parseColor(c[1]), second = parseColor(c[2]);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
@@ -275,9 +273,7 @@ const forest: Design = (g, c, random) => {
 };
 
 const marble: Design = (g, c, _r, seed) => {
-  const n = 420, layer = document.createElement("canvas");
-  layer.width = layer.height = n;
-  const lg = layer.getContext("2d")!, img = lg.createImageData(n, n);
+  const n = 420, layer = sheet(n), lg = pen(layer), img = lg.createImageData(n, n);
   const inks = [c[0], c[1], c[2], c[0], c[3], c[4], c[1]].map(parseColor);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {

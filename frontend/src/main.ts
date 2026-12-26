@@ -100,7 +100,7 @@ async function start() {
   function choose(id: string) {
     wall.setStyle(id);
     paint(id);
-    if (src) saveSetting(id);
+    if (src) { if (wall.contents.owner.is_you) saveSetting(id); }
     else try { localStorage.setItem("album-wall-style", id); } catch { /* only a convenience */ }
   }
   function paint(id: string) {
@@ -229,9 +229,8 @@ async function start() {
     if (next.style) { wall.setStyle(next.style); paint(next.style); }
     if (next.mode !== page.dataset.mode) display(next.mode);
   });
-  const hung = wall.start(first);
+  const hung = wall.start(first, () => page.classList.add("ready"));
   if (asked.mode !== "wall") display(asked.mode);
-  page.classList.add("ready");
   /** Goes to another person's wall without loading the page again. */
   async function visit(username: string, remember = true) {
     const there = await loadWall(`/api/walls/${encodeURIComponent(username)}/`);
@@ -292,7 +291,7 @@ async function sendPicture(wall: AlbumWall, address: string) {
   const hung = wall.start(style);
   wall.pause();
   await hung;
-  await fetch(address, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: await wall.picture(1200, 630, { sign: true }) });
+  await fetch(address, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: await wall.picture(1200, 630) });
 }
 
 function say(text: string) {

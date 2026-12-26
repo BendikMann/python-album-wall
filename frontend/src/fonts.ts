@@ -11,7 +11,7 @@ import rokkitt from "@fontsource/rokkitt/files/rokkitt-latin-600-normal.woff2";
 import caveat from "@fontsource/caveat/files/caveat-latin-600-normal.woff2";
 import bowlby from "@fontsource/bowlby-one/files/bowlby-one-latin-400-normal.woff2";
 
-const files: Record<string, string> = {
+export const files: Record<string, string> = {
   Anton: anton, Abril: abril, Rubik: rubik, Monoton: monoton, Limelight: limelight,
   Serif: dmserif, Barlow: barlow, Syne: syne, Fraktur: fraktur, Rokkitt: rokkitt,
   Caveat: caveat, Bowlby: bowlby,
@@ -25,4 +25,3 @@ export async function loadFonts(): Promise<void> {
     }),
   );
 }
-export const face = (name: string) => `"${name}", Georgia, serif`;

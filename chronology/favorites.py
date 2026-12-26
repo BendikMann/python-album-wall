@@ -3,6 +3,7 @@ from collections import defaultdict
 
 from django.urls import reverse
 
+from chronology import cover_design
 from chronology.album_loader import get_albums
 from chronology.cover_art import FACES
 from chronology.models import Album, FavoriteAlbum, Wall
@@ -92,7 +93,7 @@ def album_as_json(favorite, album, is_you):
 
 def art_as_json(album: Album, face):
     assert FACES.fullmatch(face)
-    address = f"{reverse('album-art', args=[album.release, face])}?v={album.art_version}"
+    address = f"{reverse('album-art', args=[album.release, face])}?v={cover_design.art_version(album, face)}"
     return {
         "large": address,
         "small": f"{address}&size=small",

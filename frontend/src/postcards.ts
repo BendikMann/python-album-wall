@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { printPart } from "./art";
+import { print } from "./printing";
 import type { Album, Palette, Picture } from "./data";
 import { type } from "./designs";
-import { face } from "./fonts";
+import { face, pen } from "./canvas";
 import { lit } from "./light";
 import { hash, rng } from "./noise";
 import { asTexture } from "./sleeve";
@@ -28,7 +28,8 @@ const CARDS = 6, OPPOSITES = 2;
 const names: Record<Kind, string> = { similar: "Similar taste", opposite: "Opposite taste", others: "Another wall" };
 
 export class Postcards implements Extension {
-  width = 0;
+  private wide = 0;
+  width() { return this.wide; }
   private username = "";
   private cards: Card[] = [];
   private seen = "";
@@ -55,7 +56,7 @@ export class Postcards implements Extension {
     const group = new THREE.Group();
     const fit = Math.max(1, Math.floor((height + 0.6) / (H + GAP_Y)));
     const columns = Math.ceil(this.cards.length / fit), rows = Math.ceil(this.cards.length / columns) || 1;
-    this.width = columns ? columns * (W + GAP_X) + 0.35 : 0;
+    this.wide = columns ? columns * (W + GAP_X) + 0.35 : 0;
     this.cards.forEach((card, i) => {
       const column = Math.floor(i / rows), inColumn = Math.min(rows, this.cards.length - column * rows);
       const mesh = pinned(card);
@@ -153,7 +154,7 @@ function pinned(card: Card) {
   pin.castShadow = true;
   mesh.add(pin);
 
-  paint(canvas.getContext("2d")!, card).then(() => (texture.needsUpdate = true));
+  paint(pen(canvas), card).then(() => (texture.needsUpdate = true));
   return mesh;
 }
 
@@ -220,7 +221,7 @@ async function cover(g: G, album: Cover | undefined, x: number, y: number, size:
   if (!album) return;
   const { front, ...rest } = album;
   const whole = { ...rest, discs: [], art: { front, back: null, inside_left: null, inside_right: null } } as unknown as Album;
-  g.drawImage(await printPart(whole, "front", Math.ceil(size)), x, y, size, size);
+  g.drawImage(await print(whole, "front", Math.ceil(size)), x, y, size, size);
 }
 
 function dot(g: G, x: number, y: number, r: number) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
