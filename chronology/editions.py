@@ -1,8 +1,11 @@
 """Works out what an album looks like as vinyl: its discs, their sides, and whether the sleeve folds open."""
 import re
 from dataclasses import dataclass, field
+from datetime import date
 
 import musicbrainzngs
+
+from chronology.models import Album
 
 # About what fits on one record. Only used for albums that never came out on vinyl.
 SECONDS_PER_DISC = 48 * 60
@@ -51,16 +54,37 @@ def find_vinyl_edition(release_id, release_group_id):
         release["id"] != release_id, -_art_score(release, gatefold)
     ))
     return Edition(
-        discs=[
-            {"sides": [
-                _side(_side_name(2 * number + side), tracks) for side, tracks in enumerate(sides)
-            ]}
-            for number, sides in enumerate(discs)
-        ],
+        discs=_name_sides(discs),
         gatefold=gatefold,
         gatefold_known=known,
         art_releases=[release["id"] for release in with_art if _art_score(release, gatefold)][:3],
     )
+
+
+def preview(release_id):
+    """An unsaved Album with the tracks of one release, from a single request."""
+    release = musicbrainzngs.get_release_by_id(
+        str(release_id), ["recordings", "media", "artists", "release-groups"]
+    )["release"]
+    media = release.get("medium-list", [])
+    pressed = [_split_sides(_tracks(medium)) for medium in media if _is_vinyl(medium)]
+    discs = pressed or _press_on_vinyl([track for medium in media for track in _tracks(medium)])
+    group = release.get("release-group", {})
+    first_date = str(group.get("first-release-date") or release.get("date") or "")
+    return Album(
+        release=release_id,
+        title=release.get("title", ""),
+        artist=release.get("artist-credit-phrase", ""),
+        released=date(int(first_date[:4]), 1, 1) if first_date[:4].isdigit() else None,
+        discs=_name_sides(discs),
+    )
+
+
+def _name_sides(discs):
+    return [
+        {"sides": [_side(_side_name(2 * number + side), tracks) for side, tracks in enumerate(sides)]}
+        for number, sides in enumerate(discs)
+    ]
 
 
 def _is_vinyl(medium):

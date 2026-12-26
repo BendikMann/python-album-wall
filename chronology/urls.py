@@ -1,15 +1,17 @@
 from django.urls import path
 
-from . import api
-from .views import AlbumSearchView, get_cover_art, UserView, UserYearView
+from . import api, crate
+from .views import get_cover_art, UserView, UserYearView
 
 urlpatterns = [
     path("api/walls/<str:username>/", api.wall, name="wall-api"),
     path("api/wall/", api.own_wall, name="own-wall-api"),
     path("api/favorites/", api.favorites, name="favorites-api"),
     path("api/favorites/<int:favorite_id>/", api.favorite, name="favorite-api"),
+    path("api/records/", crate.records, name="records-api"),
+    path("albums/records/<uuid:release>/back/", crate.back, name="record-back"),
     path("albums/art/<uuid:release>/<str:face>/", api.album_art, name="album-art"),
-    path("albums/search/", AlbumSearchView.as_view(), name="album-search"),
+    path("albums/search/", crate.CrateView.as_view(), name="album-search"),
     path("albums/cover/<str:mbid>/", get_cover_art, name="album-cover"),
     path("users/<str:username>/", UserView.as_view(), name="user-view"),
     path("users/<str:username>/<int:year>/", UserYearView.as_view(), name="user-year-view"),

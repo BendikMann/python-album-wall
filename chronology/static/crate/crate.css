@@ -1,0 +1,198 @@
+/* The colors and letters are those of the 3D wall, frontend/src/ui.css. */
+@font-face { font-family: "Crate Hand"; src: url("fonts/reenie-beanie.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Crate Stencil"; src: url("fonts/stardos-stencil.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Crate Slab"; src: url("fonts/rokkitt.woff2") format("woff2"); font-display: swap; }
+
+.crate {
+  --paper: #efe2c6; --ink: #251a12; --chalk: #f6ecd8;
+  --size: min(50vh, 66vw, 560px);
+  --board: calc(var(--size) * .56);
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; overflow: hidden; background: #1a110b; color: var(--chalk);
+  font: 18px/1.35 "Crate Slab", Rockwell, Georgia, serif; user-select: none;
+}
+.crate.over-wall { background: none; }
+.crate.over-wall::backdrop { background: rgb(12 7 4 / .25); }
+.crate *, .crate *::before, .crate *::after, .crate-undo * { box-sizing: border-box; }
+.crate [hidden] { display: none !important; }
+.crate p { margin: 0; }
+
+.crate button, .crate-undo button {
+  font: inherit; line-height: 1; min-height: 44px; padding: 2px 16px 0; border: 0; border-radius: 3px;
+  background: var(--paper); color: var(--ink); cursor: pointer; white-space: nowrap;
+  box-shadow: 0 1px 0 rgb(255 255 255 / .25) inset, 0 3px 8px rgb(0 0 0 / .4);
+}
+.crate button:hover, .crate-undo button:hover { filter: brightness(1.1); }
+.crate button:disabled, .crate-undo button:disabled { cursor: default; filter: saturate(.5) brightness(.85); }
+.crate :is(button, input):focus-visible, .crate-undo button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 7px #17110c; }
+
+/* The room: planks under one lamp. */
+.crate-room { position: absolute; inset: 0; background: url("planks.webp") center top / auto max(100%, 760px); }
+.crate-room::after {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(ellipse 75% 95% at 50% 8%, rgb(255 190 105 / .3), transparent 60%),
+    radial-gradient(ellipse 85% 105% at 50% 12%, transparent 15%, rgb(16 9 5 / .62) 62%, rgb(10 6 3 / .93));
+}
+.over-wall .crate-room { background: none; }
+.over-wall .crate-room::after { background: linear-gradient(transparent, rgb(10 6 3 / .88) 75%); transition: opacity .6s; }
+.over-wall:is([data-scene="hanging"], [data-scene="hung"]) .crate-room::after { opacity: 0; }
+
+/* The crate */
+.crate-bin {
+  position: absolute; left: 50%; bottom: 0; width: calc(var(--size) * 1.34); height: calc(var(--size) * 1.8); margin-left: calc(var(--size) * -.67);
+  touch-action: none; transition: transform .7s cubic-bezier(.5,0,.2,1);
+}
+.crate:not([data-scene="browse"]) .crate-bin { transform: translateY(115%); visibility: hidden; transition: transform .7s cubic-bezier(.5,0,.2,1), visibility 0s .7s; }
+.crate-bin::before { /* the dark inside */
+  content: ""; position: absolute; left: 2.5%; right: 2.5%; bottom: 0; height: calc(var(--board) * 1.12);
+  background: linear-gradient(#3a2414, #0d0704 60%); clip-path: polygon(6% 0, 94% 0, 100% 100%, 0 100%);
+}
+.crate-records {
+  position: absolute; left: 50%; bottom: calc(var(--board) * .62); width: var(--size); height: var(--size); margin-left: calc(var(--size) / -2);
+  perspective: calc(var(--size) * 3.2); perspective-origin: 50% -190%;
+}
+.crate .crate-record {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border-radius: 2px; background: none; box-shadow: none; filter: none;
+  transform-origin: 50% 100%; transform-style: preserve-3d; will-change: transform;
+}
+.crate-record.is-out { visibility: hidden; }
+.crate .crate-record:focus-visible { outline: 3px solid #fff; outline-offset: 3px; box-shadow: none; }
+
+.crate-face { position: absolute; inset: 0; overflow: hidden; border-radius: 2px; backface-visibility: hidden; background: var(--sleeve, #2c2119); box-shadow: 0 -2px 10px rgb(0 0 0 / .45); }
+.crate-face::after { /* the edges of the cardboard, and light from above */
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: linear-gradient(170deg, rgb(255 240 210 / .16), transparent 35%, rgb(0 0 0 / .14));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), inset 1px 0 0 rgb(255 255 255 / .1), inset 0 0 14px rgb(0 0 0 / .22);
+}
+.crate-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.crate-scan { opacity: 0; transition: opacity .35s; }
+.crate-scan.is-in { opacity: 1; }
+.crate-face-back { transform: rotateY(180deg); }
+.crate-record .crate-face-back { transform: rotateX(180deg); }
+.crate-shade { position: absolute; inset: 0; background: #0d0704; opacity: var(--dark, 0); border-radius: 2px; backface-visibility: hidden; transform: translateZ(1px); }
+
+.crate-front {
+  position: absolute; left: 0; right: 0; bottom: 0; height: var(--board); padding: 5% 5.5% 4%; z-index: 1;
+  display: flex; justify-content: space-between; align-items: center; gap: 4%;
+  background: url("crate.webp") center / 100% 100%; filter: drop-shadow(0 -6px 14px rgb(0 0 0 / .55));
+}
+.crate-stamp {
+  position: absolute; right: 9%; bottom: 7%; font: 700 calc(var(--size) * .09)/1 "Crate Stencil", Rockwell, serif;
+  color: #2a1509; opacity: .62; mix-blend-mode: multiply; letter-spacing: .04em;
+}
+.crate-card {
+  position: relative; flex: 1 1 58%; min-width: 0; margin: 0; padding: 10px 16px 12px; display: block; color: #2b2320;
+  background: linear-gradient(transparent 38px, #c0554466 38px 39px, transparent 39px), #f4ead2;
+  border-radius: 2px; box-shadow: 0 5px 12px rgb(0 0 0 / .5); transform: rotate(-1.2deg);
+}
+.crate-card::before { /* the tack */
+  content: ""; position: absolute; top: 7px; left: 50%; width: 13px; height: 13px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffd98f, #b4802c 60%, #6b4513); box-shadow: 1px 3px 3px rgb(0 0 0 / .45);
+}
+.crate-card label { display: block; font-size: 16px; line-height: 28px; color: #7a3b2c; }
+.crate-card input {
+  width: 100%; padding: 2px 0 0; border: 0; border-bottom: 1px solid #7d95a866; border-radius: 0; background: none; color: #1f2c52; appearance: none;
+  font: 34px/1.15 "Crate Hand", "Segoe Print", "Bradley Hand", cursive; user-select: text;
+}
+.crate-card input::placeholder { color: #1f2c52; opacity: .5; }
+.crate .crate-card input:focus-visible { outline: 0; box-shadow: none; border-bottom: 2px solid #1f2c52; margin-bottom: -1px; }
+.crate-status { min-height: 2.5em; padding-top: 6px; font-size: 16px; line-height: 1.25; color: #54463b; }
+
+.crate-tag { flex: 0 1 38%; min-width: 0; align-self: flex-start; padding: 2% 0 0; color: #1f1007; }
+.crate-tag p { padding: 9px 12px; background: #d9a441; border-radius: 2px; box-shadow: 0 4px 9px rgb(0 0 0 / .45); transform: rotate(1.1deg); }
+.crate-tag :is(strong, span) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.15; }
+.crate-tag strong { font-size: 19px; font-weight: 600; }
+.crate-tag span { font-size: 16px; }
+.crate-tag button { margin-top: 10px; width: 100%; }
+
+/* In your hands */
+.crate-hand {
+  --hand: min(58vh, 40vw, 560px);
+  position: absolute; left: 44%; top: 47%; width: var(--hand); height: var(--hand); margin: calc(var(--hand) / -2) 0 0 calc(var(--hand) / -2);
+  perspective: 1500px; z-index: 5; cursor: pointer;
+}
+.crate-sleeve {
+  position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .6s cubic-bezier(.3,.9,.3,1);
+  transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+}
+.crate-sleeve.is-turned { transform: rotateX(var(--tilt-x, 0deg)) rotateY(calc(180deg + var(--tilt-y, 0deg))); }
+.crate-sleeve .crate-face { box-shadow: 0 24px 50px rgb(0 0 0 / .6); }
+[data-scene="hanging"] .crate-sleeve { transform: none; }
+[data-scene="hanging"] .crate-hand { cursor: default; }
+.crate .crate-turn { position: absolute; left: 44%; top: calc(47% + min(29vh, 20vw, 280px) + 22px); transform: translateX(-50%); z-index: 6; animation: crate-in .4s .3s both; }
+
+/* What the clerk says */
+.crate-note {
+  position: absolute; left: min(72%, calc(100% - 370px)); top: 47%; width: min(25%, 380px); min-width: 330px; padding: 34px 26px 24px; z-index: 6; outline: 0;
+  color: #2b2320; background: linear-gradient(100deg, #f8efd9, #ecdcb9); border-radius: 2px; box-shadow: 0 14px 34px rgb(0 0 0 / .55);
+  transform: translateY(-50%) rotate(1.4deg); animation: crate-note .5s .22s cubic-bezier(.2,1.3,.4,1) both;
+}
+.crate-note::before { /* tape */
+  content: ""; position: absolute; top: -13px; left: 50%; width: 110px; height: 28px; margin-left: -55px; background: rgb(226 208 160 / .72); transform: rotate(-2deg); box-shadow: 0 1px 3px rgb(0 0 0 / .25);
+}
+.crate-remark { font: 42px/.98 "Crate Hand", "Segoe Print", "Bradley Hand", cursive; color: #1f2c52; overflow-wrap: anywhere; text-wrap: balance; }
+.crate-facts { padding-top: 16px; font-size: 17px; }
+.crate-facts:empty { display: none; }
+.crate-answers { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.crate-answers button { flex: 1 1 auto; }
+.crate .crate-answers .is-yes { background: #7c2d1c; color: #fbeed3; }
+[data-scene="hanging"] .crate-note { visibility: hidden; }
+
+/* The stand-in ledge */
+.crate-spot { --spot: min(46vh, 34vw, 440px); position: absolute; left: 50%; top: 45%; width: var(--spot); height: var(--spot); margin: calc(var(--spot) / -2) 0 0 calc(var(--spot) / -2); transition: transform .8s cubic-bezier(.4,0,.2,1), opacity .5s; }
+.crate-stack { position: absolute; inset: 0; }
+.crate-stack img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: 50% 100%; border-radius: 2px; box-shadow: 0 5px 18px rgb(0 0 0 / .6); }
+.crate-ledge {
+  position: absolute; z-index: 11; left: -16%; right: -16%; top: 100%; height: 48px; display: grid; place-items: center;
+  background: linear-gradient(rgb(255 220 160 / .22), transparent 8px, rgb(0 0 0 / .3)), url("ledge.webp") center / 100% 100%; border-radius: 3px; box-shadow: 0 16px 26px rgb(0 0 0 / .6);
+}
+.crate-year { font-size: 32px; line-height: 1; padding-top: 5px; color: #f0e2c4; opacity: .9; }
+[data-scene="browse"] .crate-spot { opacity: 0; transform: translateY(-60%) scale(.5); }
+[data-scene="hold"] .crate-spot { transform: translateX(-38vw) scale(.46); }
+
+.crate .crate-leave { position: absolute; z-index: 7; left: 20px; top: 20px; }
+[data-scene="hanging"] .crate-leave, [data-scene="hung"] .crate-leave { visibility: hidden; }
+
+.crate-undo {
+  --paper: #efe2c6; --ink: #251a12;
+  position: fixed; z-index: 30; right: 20px; top: 20px; max-width: min(340px, calc(100vw - 40px)); padding: 12px 16px 14px 34px;
+  font: 18px/1.3 "Crate Slab", Rockwell, Georgia, serif; color: #2b1a0c; background: #cfa467; border-radius: 3px;
+  clip-path: polygon(18px 0, 100% 0, 100% 100%, 18px 100%, 0 calc(100% - 20px), 0 20px); animation: crate-in .4s both;
+}
+.crate-undo::before { content: ""; position: absolute; left: 11px; top: 50%; width: 13px; height: 13px; margin-top: -7px; border-radius: 50%; background: #2a180c; box-shadow: 0 0 0 3px #a97b41; }
+.crate-undo p { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.crate-undo button { margin-top: 8px; }
+.crate-undo-time { font-variant-numeric: tabular-nums; min-width: 3em; display: inline-block; text-align: right; }
+
+@keyframes crate-in { from { opacity: 0; } }
+@keyframes crate-note { from { opacity: 0; transform: translateY(-20%) rotate(9deg); } }
+
+@media (max-aspect-ratio: 1/1), (max-width: 760px) {
+  .crate { --size: min(40vh, 74vw); --board: calc(var(--size) * .5 + 90px); }
+  .crate-bin { width: calc(var(--size) * 1.3); margin-left: calc(var(--size) * -.65); height: calc(var(--size) * 1.9 + 60px); }
+  .crate-front { flex-direction: column; justify-content: center; align-items: stretch; gap: 10px; padding: 12px 18px; }
+  .crate-stamp { display: none; }
+  .crate-card { flex: none; padding: 6px 14px 6px; }
+  .crate-status { min-height: 0; padding-top: 4px; }
+  .crate-tag { flex: none; display: flex; align-items: center; align-self: stretch; gap: 10px; padding: 0; }
+  .crate-tag p { flex: 1; min-width: 0; padding: 6px 10px; }
+  .crate-tag :is(strong, span) { -webkit-line-clamp: 1; }
+  .crate-tag button { width: auto; margin: 0; }
+  .crate-hand { --hand: min(76vw, 44vh); left: 50%; top: calc(80px + var(--hand) / 2); }
+  .crate .crate-turn { left: 50%; top: calc(80px + min(76vw, 44vh) + 12px); }
+  .crate-note { left: 50%; top: auto; bottom: 20px; width: calc(100% - 32px); max-width: 460px; min-width: 0; padding: 26px 20px 18px; transform: translateX(-50%) rotate(-.6deg); animation-name: crate-note-up; }
+  .crate-remark { font-size: 36px; }
+  .crate-facts { padding-top: 10px; }
+  .crate-answers { margin-top: 14px; }
+  .crate-spot { --spot: min(66vw, 38vh); top: 38%; }
+  [data-scene="hold"] .crate-spot { opacity: 0; }
+  .crate-undo { top: auto; bottom: 20px; right: 20px; }
+  .crate > .crate-undo { top: 20px; bottom: auto; }
+  .crate[data-scene="browse"] > .crate-undo { top: 78px; }
+  .crate[data-scene="hold"] > .crate-undo { display: none; }
+}
+@keyframes crate-note-up { from { opacity: 0; transform: translate(-50%, 30%) rotate(-5deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .crate, .crate *, .crate-undo { transition-duration: .01s !important; animation-duration: .01s !important; animation-delay: 0s !important; }
+}

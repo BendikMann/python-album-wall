@@ -76,21 +76,21 @@ def album_as_json(favorite, album, is_you):
         "gatefold": album.gatefold,
         "gatefold_known": album.gatefold_known,
         "discs": [
-            {"number": number, "sides": disc["sides"], "sleeve": _art(album, f"sleeve-{number}")}
+            {"number": number, "sides": disc["sides"], "sleeve": art_as_json(album, f"sleeve-{number}")}
             for number, disc in enumerate(discs, 1)
         ],
         "art": {
-            "front": _art(album, "front"),
-            "back": _art(album, "back"),
-            "inside_left": _art(album, "inside-left") if album.gatefold else None,
-            "inside_right": _art(album, "inside-right") if album.gatefold else None,
+            "front": art_as_json(album, "front"),
+            "back": art_as_json(album, "back"),
+            "inside_left": art_as_json(album, "inside-left") if album.gatefold else None,
+            "inside_right": art_as_json(album, "inside-right") if album.gatefold else None,
         },
         "palette": album.palette,
         "complete": album.details_loaded,
     }
 
 
-def _art(album: Album, face):
+def art_as_json(album: Album, face):
     assert FACES.fullmatch(face)
     address = f"{reverse('album-art', args=[album.release, face])}?v={album.art_version}"
     return {
