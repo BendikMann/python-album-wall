@@ -23,7 +23,19 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-Production settings come from environment variables:
+Running the public site is described in `documentation/cloudflare.md`, and the JSON for the wall in `documentation/wall_api.md`.
+
+How walls work:
+
+- `FavoriteAlbum` rows are permanent. They can only be deleted within `FAVORITE_UNDO_MINUTES`, or together with the account.
+- `Album` keeps what MusicBrainz says about a release, so walls don't need the network. `chronology/album_loader.py` fills it in from background threads.
+- `python manage.py load_albums` loads everything that is missing at once, and `--again` looks for new scans.
+- Tests that touch walls use `chronology.testing.FakeMusicBrainz`.
+
+Production settings come from environment variables or `.env` (see `.env.example`):
+
+- `SITE_DOMAIN` is the public address. It turns debug off and sets the allowed hosts, trusted origins and HTTPS proxy settings below.
+- `CLOUDFLARE_TUNNEL_TOKEN` is used by `python manage.py serve_public`.
 
 - `DJANGO_DEBUG=0` turns debug off and makes the session and CSRF cookies HTTPS-only.
 - `DJANGO_SECRET_KEY` is required when debug is off. Use a new, long random value.
@@ -75,7 +87,7 @@ PowerShell examples:
 - Place tests in existing locations unless there is a clear reason to split:
   - app-local (`<app>/tests.py`) for app-scoped behavior
   - `tests/` package for cross-module integration helpers
-- For network-dependent code (`music_brainz_integration.py`), prefer mocking external calls in unit tests to keep tests deterministic and fast.
+- For network-dependent code (`music_brainz_integration.py`, `musicbrainz_mirror.py`), prefer mocking external calls in unit tests to keep tests deterministic and fast.
 - Use targeted test runs (`manage.py test path.to.test`) while iterating, then run broader scope before finalizing.
 
 ## Additional development/debugging notes

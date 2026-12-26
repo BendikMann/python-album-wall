@@ -12,8 +12,7 @@ from django.views.generic import TemplateView
 from musicbrainzngs import WebServiceError
 
 import music_brainz_integration
-from chronology.favorites import get_history_context, get_wall_context
-from chronology.models import FavoriteAlbum
+from chronology.favorites import UndatedAlbumError, add_favorite, get_history_context, get_wall_context
 from music_brainz_integration import search_album_titles
 
 
@@ -35,12 +34,10 @@ class AlbumSearchView(LoginRequiredMixin, TemplateView):
         }
 
         try:
-            FavoriteAlbum.objects.create(
-                author=request.user,
-                release=UUID(release_id),
-                release_group=UUID(release_group_id),
-            )
+            add_favorite(request.user, UUID(release_id), UUID(release_group_id))
             redirect_params["saved"] = "1"
+        except UndatedAlbumError:
+            redirect_params["save_error"] = "no-year"
         except ValueError:
             redirect_params["save_error"] = "1"
 
@@ -57,7 +54,7 @@ class AlbumSearchView(LoginRequiredMixin, TemplateView):
                 "selected_mbid": self.request.GET.get("selected_mbid", "").strip(),
                 "selected_title": self.request.GET.get("selected_title", "").strip(),
                 "saved": self.request.GET.get("saved", "") == "1",
-                "save_error": self.request.GET.get("save_error", "") == "1",
+                "save_error": self.request.GET.get("save_error", ""),
                 "results": [],
                 "error_message": "",
             }
@@ -95,7 +92,7 @@ def get_wall_owner(username):
     return get_object_or_404(User.objects.exclude(username__contains="@"), username=username)
 
 
-class UserView(LoginRequiredMixin, TemplateView):
+class UserView(TemplateView):
     template_name = "chronology/favorites.html"
 
     def get_context_data(self, **kwargs):
@@ -106,7 +103,7 @@ class UserView(LoginRequiredMixin, TemplateView):
         return context
 
 
-class UserYearView(LoginRequiredMixin, TemplateView):
+class UserYearView(TemplateView):
     template_name = "chronology/favorite_history.html"
 
     def get_context_data(self, **kwargs):

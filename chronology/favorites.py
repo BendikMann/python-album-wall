@@ -1,55 +1,132 @@
-from musicbrainzngs import WebServiceError
+"""Puts favorites into stacks: one for each year of music, with the current favorite in front."""
+from collections import defaultdict
 
-from chronology.models import FavoriteAlbum
-from music_brainz_integration import get_release_information
+from django.urls import reverse
+
+from chronology.album_loader import get_albums
+from chronology.cover_art import FACES
+from chronology.models import Album, FavoriteAlbum, Wall
 
 
-def _get_dated_favorites(user):
-    """Return a user's favorites, newest first, and whether any could not be loaded."""
-    favorites = []
-    lookup_failed = False
+class UndatedAlbumError(Exception):
+    """Without a year, an album has no place on a wall."""
 
-    for favorite in FavoriteAlbum.objects.filter(author=user).order_by("-submission_date"):
-        try:
-            release = get_release_information(favorite.release)
-        except WebServiceError:
-            lookup_failed = True
-            continue
 
-        if not release or not release.date:
-            continue
+def add_favorite(user, release, release_group):
+    favorite = FavoriteAlbum(author=user, release=release, release_group=release_group)
+    album = get_albums([favorite])[release]
+    if album.looked_up:
+        if album.released is None:
+            raise UndatedAlbumError("MusicBrainz doesn't know which year this album is from.")
+        favorite.release_group = album.release_group
+    # When MusicBrainz is down the album is saved anyway, and gets its place later.
+    favorite.save()
+    return favorite, album
 
-        # Releases are cached and shared, so the submission date must not be stored on them.
-        favorites.append(
+
+def get_stacks(user):
+    """Returns (year, [(favorite, album), ...]) from the oldest year on, and the favorites without a place."""
+    favorites = list(FavoriteAlbum.objects.filter(author=user).order_by("-submission_date", "-id"))
+    albums = get_albums(favorites)
+
+    by_year, unplaced = defaultdict(list), []
+    for favorite in favorites:
+        album = albums[favorite.release]
+        if album.released:
+            by_year[album.released.year].append((favorite, album))
+        else:
+            unplaced.append((favorite, album))
+    return sorted(by_year.items()), unplaced
+
+
+# For the JSON described in documentation/wall_api.md
+
+def wall_as_json(owner, viewer):
+    stacks, unplaced = get_stacks(owner)
+    is_you = owner == viewer
+    return {
+        "version": 1,
+        "owner": {"username": owner.get_username(), "is_you": is_you},
+        "setting": Wall.objects.filter(owner=owner).values_list("setting", flat=True).first(),
+        "stacks": [
             {
-                "id": release.id,
-                "title": release.title,
-                "date": release.date,
-                "submission_date": favorite.submission_date,
+                "id": str(year),
+                "year": year,
+                "albums": [album_as_json(favorite, album, is_you) for favorite, album in stack],
             }
-        )
+            for year, stack in stacks
+        ],
+        "unplaced": len(unplaced),
+    }
 
-    return favorites, lookup_failed
 
+def album_as_json(favorite, album, is_you):
+    discs = album.discs or [{"sides": [{"name": "A", "tracks": []}, {"name": "B", "tracks": []}]}]
+    undo_until = favorite.undo_until if is_you else None
+    return {
+        "id": favorite.pk,
+        "release": str(album.release),
+        "release_group": str(album.release_group),
+        "title": album.title,
+        "artist": album.artist,
+        "year": album.released.year if album.released else None,
+        "released": album.released.isoformat() if album.released else None,
+        "added_at": favorite.submission_date,
+        "undo_until": undo_until,
+        "gatefold": album.gatefold,
+        "gatefold_known": album.gatefold_known,
+        "discs": [
+            {"number": number, "sides": disc["sides"], "sleeve": _art(album, f"sleeve-{number}")}
+            for number, disc in enumerate(discs, 1)
+        ],
+        "art": {
+            "front": _art(album, "front"),
+            "back": _art(album, "back"),
+            "inside_left": _art(album, "inside-left") if album.gatefold else None,
+            "inside_right": _art(album, "inside-right") if album.gatefold else None,
+        },
+        "palette": album.palette,
+        "complete": album.details_loaded,
+    }
+
+
+def _art(album: Album, face):
+    assert FACES.fullmatch(face)
+    address = f"{reverse('album-art', args=[album.release, face])}?v={album.art_version}"
+    return {
+        "large": address,
+        "small": f"{address}&size=small",
+        "source": "scan" if face in album.scans else "designed",
+    }
+
+
+# For the HTML pages
 
 def get_wall_context(user):
-    favorites, lookup_failed = _get_dated_favorites(user)
-
-    latest_by_year = {}
-    for favorite in favorites:
-        latest_by_year.setdefault(favorite["date"].year, favorite)
-
+    stacks, unplaced = get_stacks(user)
     return {
-        "yearly_favorite_cards": sorted(latest_by_year.values(), key=lambda item: item["date"]),
-        "lookup_failed": lookup_failed,
+        "yearly_favorite_cards": [_card(*stack[0]) for _, stack in stacks],
+        "lookup_failed": _any_failed(unplaced),
     }
 
 
 def get_history_context(user, year):
-    favorites, lookup_failed = _get_dated_favorites(user)
-
+    stacks, unplaced = get_stacks(user)
     return {
         "year": year,
-        "releases": [favorite for favorite in favorites if favorite["date"].year == year],
-        "lookup_failed": lookup_failed,
+        "releases": [_card(*item) for item in dict(stacks).get(year, [])],
+        "lookup_failed": _any_failed(unplaced),
     }
+
+
+def _card(favorite, album):
+    return {
+        "id": str(album.release),
+        "title": album.title,
+        "date": album.released,
+        "submission_date": favorite.submission_date,
+    }
+
+
+def _any_failed(unplaced):
+    return any(not album.looked_up for _, album in unplaced)
