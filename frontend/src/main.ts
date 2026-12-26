@@ -119,6 +119,7 @@ async function start() {
     await module.offerUndo?.(forCrate);
   }
 
+  new ResizeObserver(([{ borderBoxSize }]) => { wall.captionHeight = borderBoxSize[0].blockSize; }).observe($("hand"));
   let holding: Held | null = null;
   function showHeld(held: Held | null) {
     const from = holding;
