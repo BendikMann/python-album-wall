@@ -1,11 +1,17 @@
 import "./ui.css";
-import { loadWall, saveSetting, type Wall } from "./data";
+import { loadWall, saveSetting, type Album, type Wall } from "./data";
 import { loadFonts } from "./fonts";
+import { markup } from "./page";
 import { styles } from "./rooms";
 import { AlbumWall, type Held, type Mode } from "./wall";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const page = document.body, host = $("wall");
+page.dataset.mode = "wall";
+host.insertAdjacentHTML("beforeend", markup);
+
+/** Addresses the server gives the page. Without them, the sample collection is shown. */
+const { src, crate } = host.dataset;
 
 const date = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", year: "numeric" });
 const day = (iso: string) => date.format(new Date(iso));
@@ -26,21 +32,24 @@ function remembered(): string | null {
 async function start() {
   let data: Wall;
   try {
-    [data] = await Promise.all([loadWall(host.dataset.src), loadFonts()]);
+    [data] = await Promise.all([loadWall(src), loadFonts()]);
   } catch (error) {
     return say(error instanceof Error ? error.message : "The wall could not be loaded.");
   }
 
   let wall: AlbumWall;
   try {
-    wall = new AlbumWall($<HTMLCanvasElement>("view"), data, { held: showHeld, exitDisplay: () => display("wall") });
+    wall = new AlbumWall($<HTMLCanvasElement>("view"), data, { held: showHeld, exitDisplay: () => display("wall"), changed: () => listStacks() });
   } catch {
     return say("This wall is drawn in 3D, and this browser has WebGL turned off or doesn't support it.");
   }
 
   // The same stacks as buttons, for keyboards and screen readers.
   const list = $("stacks");
-  data.stacks.forEach((stack, i) => {
+  function listStacks() {
+    data = wall.contents;
+    list.replaceChildren();
+    data.stacks.forEach((stack, i) => {
     const button = document.createElement("button"), top = stack.albums[0];
     button.textContent = `${stack.year}: ${top.title} by ${top.artist}${stack.albums.length > 1 ? `, with ${stack.albums.length - 1} older behind it` : ""}`;
     button.onfocus = () => wall.lookAt(i);
@@ -48,11 +57,13 @@ async function start() {
     const item = document.createElement("li");
     item.append(button);
     list.append(item);
-  });
+    });
+    $("add").hidden = !crate || !data.owner.is_you;
+    picker.hidden = !!src && !data.owner.is_you;
+  }
 
   // The room is part of the owner's wall, so visitors see it as it was left.
   const picker = $("styles");
-  picker.hidden = !!host.dataset.src && !data.owner.is_you;
   for (const style of styles) {
     const button = document.createElement("button");
     button.textContent = style.name;
@@ -60,10 +71,11 @@ async function start() {
     button.onclick = () => choose(style.id);
     picker.append(button);
   }
+  listStacks();
   function choose(id: string) {
     wall.setStyle(id);
     paint(id);
-    if (host.dataset.src) saveSetting(id);
+    if (src) saveSetting(id);
     else try { localStorage.setItem("album-wall-style", id); } catch { /* only a convenience */ }
   }
   function paint(id: string) {
@@ -123,6 +135,17 @@ async function start() {
   click("newer", () => wall.flip(-1));
   click("putback", () => wall.putBack());
   click("back", stepBack);
+  click("add", async () => {
+    const { openCrate } = await import(/* @vite-ignore */ crate!);
+    openCrate({
+      wall: {
+        data: () => wall.contents,
+        slot: (year: number) => wall.slot(year),
+        add: (album: Album) => wall.add(album),
+        remove: (id: number) => wall.remove(id),
+      },
+    });
+  });
   click("show", () => display("display"));
 
   addEventListener("keydown", (e) => {
@@ -148,7 +171,7 @@ async function start() {
   wake();
   addEventListener("resize", () => wall.resize());
 
-  const asked = fromAddress(), saved = host.dataset.src ? data.setting : remembered();
+  const asked = fromAddress(), saved = src ? data.setting : remembered();
   const first = asked.style ?? (styles.some((s) => s.id === saved) ? saved! : styles[0].id);
   paint(first);
   addEventListener("hashchange", () => {
@@ -159,19 +182,33 @@ async function start() {
   const hung = wall.start(first);
   if (asked.mode !== "wall") display(asked.mode);
   page.classList.add("ready");
-  Object.assign(window, { albumWall: wall });
+  /** Goes to another person's wall without loading the page again. */
+  async function visit(username: string, remember = true) {
+    const there = await loadWall(`/api/walls/${encodeURIComponent(username)}/`);
+    if (remember) history.pushState({ username }, "", `/users/${encodeURIComponent(username)}/`);
+    document.title = `${username} · Album Wall`;
+    const style = styles.some((s) => s.id === there.setting) ? there.setting! : styles[0].id;
+    paint(style);
+    await wall.show(there, style);
+  }
+  if (src) {
+    history.replaceState({ username: data.owner.username }, "");
+    addEventListener("popstate", (e) => { if (e.state?.username && e.state.username !== wall.contents.owner.username) visit(e.state.username, false).catch(() => location.reload()); });
+  }
+  Object.assign(window, { albumWall: wall, visitWall: visit });
   await hung;
   page.classList.add("hung");
-  await latecomers(wall, data);
+  await latecomers(wall);
 }
 
 /** While the server is still fetching covers, asks again, less often each time. */
-async function latecomers(wall: AlbumWall, data: Wall) {
+async function latecomers(wall: AlbumWall) {
   const waiting = (w: Wall) => w.stacks.some((s) => s.albums.some((a) => !a.complete));
-  for (let wait = 6; wait < 200 && waiting(data); wait *= 2) {
+  for (let wait = 6; wait < 200 && waiting(wall.contents); wait *= 2) {
     await new Promise((r) => setTimeout(r, wait * 1000));
-    const next = await loadWall(host.dataset.src).catch(() => null);
-    if (next) await wall.refresh((data = next));
+    const { username } = wall.contents.owner;
+    const next = await loadWall(`/api/walls/${encodeURIComponent(username)}/`).catch(() => null);
+    if (next && wall.contents.owner.username === username) await wall.refresh(next);
   }
 }
 

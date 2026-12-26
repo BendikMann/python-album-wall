@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Album, Wall } from "./data";
+import type { Album, Stack, Wall } from "./data";
 import { reflections, room } from "./light";
 import { clamp } from "./noise";
 import { disposeRoom, ownerSign, styles, type Layout, type RoomStyle } from "./rooms";
@@ -7,16 +7,28 @@ import { setAnisotropy, Sleeve } from "./sleeve";
 
 export type Mode = "wall" | "display" | "still";
 export interface Held { album: Album; place: number; count: number; next?: Album; open: boolean; pulled: boolean }
+/** Something else in the room, such as postcards pinned beside the stacks. */
+export interface Extension {
+  /** Room it needs to the right of the owner's name, in sleeves. */
+  width: number;
+  /** Builds its objects, with x = 0 where that room begins. Called again when the setting or shape changes. */
+  build(space: { height: number; style: RoomStyle }): THREE.Object3D;
+  /** A click on one of its objects. */
+  click(object: THREE.Object3D): void;
+  update?(dt: number): void;
+}
 export interface WallEvents {
+  /** Stacks were added, removed or replaced. */
+  changed(): void;
   held(held: Held | null): void;
   exitDisplay(): void;
 }
-interface Stack3D { year: number; sleeves: Sleeve[]; x: number; y: number }
+interface Stack3D { id: string; year: number; sleeves: Sleeve[]; x: number; y: number }
 
 const PITCH = 1.42, FOV = 34, TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
 
 export class AlbumWall {
-  readonly stacks: Stack3D[] = [];
+  stacks: Stack3D[] = [];
   mode: Mode = "wall";
   steppedBack = false;
   private renderer: THREE.WebGLRenderer;
@@ -25,6 +37,10 @@ export class AlbumWall {
   private key = new THREE.DirectionalLight();
   private style: RoomStyle = styles[0];
   private layout!: Layout;
+  private extension?: Extension;
+  private extensionRoot?: THREE.Object3D;
+  private visit = 0;
+  private arriving: (() => void) | null = null;
   private roomGroup?: THREE.Group;
   private dust: THREE.Points;
   private scroll = 0;
@@ -66,13 +82,7 @@ export class AlbumWall {
     this.key.shadow.normalBias = 0.006;
     this.scene.add(this.key, this.key.target);
 
-    for (const stack of data.stacks) {
-      const sleeves = stack.albums.map((album, place) => new Sleeve(album, place));
-      // Until its cover is printed, a sleeve waits off the wall.
-      for (const s of sleeves) s.root.visible = false;
-      this.scene.add(...sleeves.map((s) => s.root));
-      this.stacks.push({ year: stack.year, sleeves, x: 0, y: 0 });
-    }
+    this.stacks = data.stacks.map((s) => this.makeStack(s));
 
     const n = 130, spots = new Float32Array(n * 3);
     for (let i = 0; i < spots.length; i++) spots[i] = Math.random();
@@ -85,20 +95,50 @@ export class AlbumWall {
 
   // ---- Setting up -------------------------------------------------------------------------
 
+  private makeStack({ id, year, albums }: Stack): Stack3D {
+    const sleeves = albums.map((album, place) => new Sleeve(album, place));
+    // Until its cover is printed, a sleeve waits off the wall.
+    for (const s of sleeves) { s.root.visible = false; this.scene.add(s.root); }
+    return { id, year, sleeves, x: 0, y: 0 };
+  }
+
   /** Builds the room and hangs the sleeves, the ones in view first. */
   async start(styleId: string) {
     this.style = styles.find((s) => s.id === styleId) ?? styles[0];
     this.resize();
+    this.lastFrame = performance.now();
+    this.frame = requestAnimationFrame(this.tick);
+    await this.hang();
+  }
+
+  /** Leaves this wall for another one: the lights go down, and come up over there. */
+  async show(data: Wall, styleId: string) {
+    this.putBack();
+    this.setMode(this.mode);
+    this.visit++;
+    this.pendingStyle = null;
+    await new Promise<void>((resolve) => (this.arriving = resolve));
+    for (const s of this.stacks) for (const sleeve of s.sleeves) sleeve.dispose();
+    this.data = data;
+    this.style = styles.find((s) => s.id === styleId) ?? styles[0];
+    this.stacks = data.stacks.map((s) => this.makeStack(s));
+    this.arrange();
+    this.resize();
+    this.on.changed();
+    await this.hang();
+  }
+
+  private async hang() {
+    const visit = ++this.visit;
     // Open on the newest stacks, with room to walk on to the owner's name.
     const half = this.wallDistance() * TAN * this.camera.aspect;
     this.scroll = this.scrollGoal = clamp(this.layout.right + 0.8 - Math.max(0.8, half), ...this.range);
     this.placeCamera(0);
-    this.lastFrame = performance.now();
-    this.frame = requestAnimationFrame(this.tick);
     const order = this.stacks.flatMap((s) => s.sleeves.map((sleeve) => ({ s, sleeve })))
-      .sort((a, b) => Math.abs(a.s.x - this.scroll) + a.sleeve.place * 0.2 - Math.abs(b.s.x - this.scroll) - b.sleeve.place * 0.2);
+      .sort((a, b) => Math.abs(a.s.x - this.scroll) + a.sleeve.place * 1.5 - Math.abs(b.s.x - this.scroll) - b.sleeve.place * 1.5);
     for (const { s, sleeve } of order) {
       await sleeve.printFront(640);
+      if (visit !== this.visit) return;
       this.wallPose(s, sleeve);
       sleeve.root.position.copy(sleeve.goal.position).add(new THREE.Vector3(0, 0.22, 0.5));
       sleeve.root.quaternion.copy(sleeve.goal.quaternion);
@@ -116,6 +156,7 @@ export class AlbumWall {
 
   /** Takes a newer copy of the same wall, for covers that arrived after it was first drawn. */
   async refresh(data: Wall) {
+    this.data = data;
     const fresh = new Map(data.stacks.flatMap((s) => s.albums).map((a) => [a.id, a]));
     for (const sleeve of this.stacks.flatMap((s) => s.sleeves)) {
       const album = fresh.get(sleeve.album.id), before = sleeve.album.art.front?.small;
@@ -137,10 +178,11 @@ export class AlbumWall {
     if (this.roomGroup) { this.scene.remove(this.roomGroup); disposeRoom(this.roomGroup); }
     this.roomGroup = this.style.build(this.layout);
     const { username, is_you } = this.data.owner, years = this.stacks.map((s) => s.year);
-    const span = years.length ? `${years[0]} to ${years[years.length - 1]}` : "Waiting for the first record";
+    const span = years.length > 1 ? `${years[0]} to ${years[years.length - 1]}` : years.length ? String(years[0]) : "Waiting for the first record";
     const name = username === "Sample" ? "Sample" : is_you ? "Your" : `${username}’s`;
     this.roomGroup.add(ownerSign(this.style, [name, "records", span], this.layout.right + PITCH * 1.22, 0.1));
     this.scene.add(this.roomGroup);
+    this.placeExtension();
 
     this.scene.environment?.dispose();
     this.scene.environment = reflections(this.renderer, this.style.panels, this.style.ambient);
@@ -153,6 +195,22 @@ export class AlbumWall {
     for (const s of this.stacks) for (const sleeve of s.sleeves) this.wallPose(s, sleeve);
   }
 
+  /** Adds something else to the room. There is one place for it, past the owner's name. */
+  extend(extension: Extension) {
+    this.extension = extension;
+    this.placeExtension();
+    this.resize();
+  }
+  private placeExtension() {
+    if (this.extensionRoot) { this.scene.remove(this.extensionRoot); disposeRoom(this.extensionRoot); }
+    this.extensionRoot = undefined;
+    if (!this.extension) return;
+    const height = this.layout.ledges.length * PITCH;
+    this.extensionRoot = this.extension.build({ height, style: this.style });
+    this.extensionRoot.position.x = this.layout.right + PITCH * 1.85;
+    this.scene.add(this.extensionRoot);
+  }
+
   resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
     const wasPortrait = this.camera.aspect < 1, first = !this.roomGroup;
@@ -161,7 +219,7 @@ export class AlbumWall {
     this.camera.updateProjectionMatrix();
     if (first || wasPortrait !== this.camera.aspect < 1) this.arrange();
     const half = this.wallDistance() * TAN * this.camera.aspect;
-    const low = this.layout.left - 0.95 + half, high = this.layout.right + PITCH * 1.85 - half;
+    const low = this.layout.left - 0.95 + half, high = this.layout.right + PITCH * 1.85 + (this.extension?.width ?? 0) - half;
     const mid = (low + high) / 2;
     this.range = low < high ? [low, high] : [mid, mid];
     this.scrollGoal = clamp(this.scrollGoal, ...this.range);
@@ -230,6 +288,89 @@ export class AlbumWall {
     this.on.held({ album: s.album, place: s.place, count: sleeves.length, next: sleeves[s.place - 1]?.album, open: s.open, pulled: s.pulled });
   }
 
+  // ---- Adding and taking back albums -------------------------------------------------------
+
+  /** The wall as it stands now. */
+  get contents() { return this.data; }
+
+  /** Walks to where a year's front cover is, or will be, and says where that is on the page. */
+  async slot(year: number): Promise<{ left: number; top: number; width: number; height: number }> {
+    this.putBack();
+    this.steppedBack = false;
+    let i = this.stacks.findIndex((s) => s.year === year);
+    if (i < 0) {
+      const at = this.stacks.findIndex((s) => s.year > year);
+      i = at < 0 ? this.stacks.length : at;
+      this.stacks.splice(i, 0, { id: String(year), year, sleeves: [], x: 0, y: 0 });
+      this.arrange();
+      this.resize();
+    }
+    const stack = this.stacks[i];
+    this.scrollGoal = clamp(stack.x, ...this.range);
+    this.velocity = 0;
+    const began = performance.now();
+    while (performance.now() - began < 2500 && (Math.abs(this.scroll - this.scrollGoal) > 0.004 || Math.abs(this.camera.position.x - this.scroll) > 0.24 || this.back > 0.004))
+      await new Promise((r) => setTimeout(r, 40));
+    const page = this.canvas.getBoundingClientRect(), xs: number[] = [], ys: number[] = [];
+    for (const [x, y, z] of [[-0.5, 0, 0.19], [0.5, 0, 0.19], [-0.5, 1, 0.09], [0.5, 1, 0.09]]) {
+      const p = new THREE.Vector3(stack.x + x, stack.y + y, z).project(this.camera);
+      xs.push(page.left + ((p.x + 1) / 2) * page.width);
+      ys.push(page.top + ((1 - p.y) / 2) * page.height);
+    }
+    const left = Math.min(...xs), top = Math.min(...ys);
+    return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+  }
+
+  /** Hangs a new favorite in front of its year. */
+  async add(album: Album) {
+    const sleeve = new Sleeve(album, 0);
+    sleeve.root.visible = false;
+    await sleeve.printFront(640);
+    let i = this.stacks.findIndex((s) => s.year === album.year);
+    if (i < 0) { await this.slot(album.year); i = this.stacks.findIndex((s) => s.year === album.year); }
+    const stack = this.stacks[i];
+    let saved = this.data.stacks.find((s) => s.year === album.year);
+    if (!saved) {
+      saved = { id: stack.id, year: album.year, albums: [] };
+      this.data.stacks.push(saved);
+      this.data.stacks.sort((a, b) => a.year - b.year);
+    }
+    saved.albums.unshift(album);
+    for (const s of stack.sleeves) s.place++;
+    stack.sleeves.unshift(sleeve);
+    this.wallPose(stack, sleeve);
+    sleeve.root.position.copy(sleeve.goal.position).add(new THREE.Vector3(0, 0.015, 0.07));
+    sleeve.root.quaternion.copy(sleeve.goal.quaternion);
+    sleeve.root.visible = true;
+    this.scene.add(sleeve.root);
+    this.on.changed();
+    await new Promise((r) => setTimeout(r, 900));
+  }
+
+  /** Takes back an album its owner regrets, showing the one behind it. */
+  async remove(id: number) {
+    const stack = this.stacks.find((s) => s.sleeves.some((sleeve) => sleeve.album.id === id));
+    if (!stack) return;
+    if (this.held && this.stacks[this.held.stack] === stack) this.putBack();
+    const sleeve = stack.sleeves.find((s) => s.album.id === id)!;
+    stack.sleeves = stack.sleeves.filter((s) => s !== sleeve);
+    stack.sleeves.forEach((s, i) => (s.place = i));
+    for (const s of this.data.stacks) s.albums = s.albums.filter((a) => a.id !== id);
+    this.data.stacks = this.data.stacks.filter((s) => s.albums.length);
+    sleeve.goal.position.add(new THREE.Vector3(0.1, 0.5, 1.4));
+    this.leaving.add(sleeve);
+    this.on.changed();
+    await new Promise((r) => setTimeout(r, 700));
+    this.leaving.delete(sleeve);
+    sleeve.dispose();
+    if (!stack.sleeves.length) {
+      this.stacks = this.stacks.filter((s) => s !== stack);
+      this.arrange();
+      this.resize();
+    }
+  }
+  private leaving = new Set<Sleeve>();
+
   // ---- Pointer ----------------------------------------------------------------------------
 
   private listen() {
@@ -255,7 +396,7 @@ export class AlbumWall {
         if (e.pointerType === "mouse") {
           const hit = this.pick();
           if (!this.held) this.hover = hit ? this.stackOf(hit) : -1;
-          c.style.cursor = hit ? "pointer" : this.held ? "default" : "grab";
+          c.style.cursor = hit || this.pickExtension() ? "pointer" : this.held ? "default" : "grab";
         }
         return;
       }
@@ -288,7 +429,12 @@ export class AlbumWall {
       }
       if (e.type === "pointercancel") return;
       const hit = this.pick();
-      if (!this.held) { if (hit) this.take(this.stackOf(hit)); return; }
+      if (!this.held) {
+        const other = hit ? null : this.pickExtension();
+        if (hit) this.take(this.stackOf(hit));
+        else if (other) this.extension!.click(other);
+        return;
+      }
       if (!hit || this.stackOf(hit) !== this.held.stack) this.putBack();
       else if (hit === this.current()) this.turnOver();
       else this.flip(hit.place > this.held.at ? 1 : -1);
@@ -318,6 +464,11 @@ export class AlbumWall {
     });
     for (let o = hit?.object ?? null; o; o = o.parent) if (o.userData.sleeve) return o.userData.sleeve;
     return null;
+  }
+  private pickExtension(): THREE.Object3D | null {
+    if (!this.extensionRoot || this.held) return null;
+    this.ray.setFromCamera(this.pointer, this.camera);
+    return this.ray.intersectObject(this.extensionRoot, true)[0]?.object ?? null;
   }
   private stackOf(sleeve: Sleeve) { return this.stacks.findIndex((s) => s.sleeves.includes(sleeve)); }
 
@@ -412,7 +563,7 @@ export class AlbumWall {
     }
     if (t.wait > 0) return;
     if (!s) {
-      const near = this.stacks.map((_, i) => i).filter((i) => i !== t.last && Math.abs(this.stacks[i].x - this.scroll) < 2.6);
+      const near = this.stacks.map((_, i) => i).filter((i) => i !== t.last && this.stacks[i].sleeves.length > 0 && Math.abs(this.stacks[i].x - this.scroll) < 2.6);
       if (!near.length) { t.wait = 5; return; }
       t.last = near[Math.floor(Math.random() * near.length)];
       this.take(t.last);
@@ -431,7 +582,8 @@ export class AlbumWall {
     this.frame = requestAnimationFrame(this.tick);
     // At rest, half the frames look the same and use half the power.
     const resting = !this.held && now - this.lastTouch > 4000 && Math.abs(this.scroll - this.scrollGoal) < 0.2;
-    const gap = now - this.lastFrame;
+    // A frame's time can be from before the wall was built, and time must not run backwards.
+    const gap = Math.max(0, now - this.lastFrame);
     if (resting && gap < 30) return;
     this.lastFrame = now;
     this.advance(Math.min(0.05, gap / 1000));
@@ -455,8 +607,10 @@ export class AlbumWall {
       this.arrange();
       this.resize();
     }
-    const target = this.pendingStyle ? 0 : this.held ? 0.22 : 1;
-    this.dim = THREE.MathUtils.damp(this.dim, target, this.pendingStyle ? 11 : 4, dt);
+    if (this.arriving && this.dim < 0.03) { this.arriving(); this.arriving = null; }
+    const dark = !!(this.pendingStyle || this.arriving);
+    const target = dark ? 0 : this.held ? 0.22 : 1;
+    this.dim = THREE.MathUtils.damp(this.dim, target, dark ? 11 : 4, dt);
     room.uDim.value = this.dim;
     if (!this.drag && Math.abs(this.velocity) > 0.02) {
       this.scrollGoal = clamp(this.scrollGoal + this.velocity * dt, ...this.range);
@@ -475,6 +629,8 @@ export class AlbumWall {
         sleeve.update(this.calm.matches ? dt * 2.5 : dt, isHeld && this.held!.at === sleeve.place);
       }
     });
+    for (const sleeve of this.leaving) sleeve.update(dt, false);
+    this.extension?.update?.(dt);
     this.moveDust(dt);
     if (draw) this.renderer.render(this.scene, this.camera);
   }

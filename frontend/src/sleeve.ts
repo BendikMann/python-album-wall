@@ -87,7 +87,7 @@ export class Sleeve {
   private back: THREE.MeshStandardMaterial;
   private made: Promise<void> | undefined;
 
-  constructor(public album: Album, readonly place: number) {
+  constructor(public album: Album, public place: number) {
     this.jitter = rng(hash(album.title + album.id))() * 2 - 1;
     const ground = album.palette.background;
     this.edge = lit(new THREE.MeshStandardMaterial({ color: blend(ground, "#d8c7a4", 0.45), roughness: 0.9 }));
@@ -219,6 +219,14 @@ export class Sleeve {
         });
       }
     this.closed.visible = true;
+  }
+
+  dispose() {
+    this.discard();
+    this.front.map?.dispose();
+    this.front.dispose();
+    this.edge.dispose();
+    this.root.removeFromParent();
   }
 
   /** The space this album takes up now, in its own coordinates. */
