@@ -46,11 +46,11 @@ def records(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Log in to add albums."}, status=401)
     query = request.GET.get("q", "").strip()[:MAX_QUERY]
-    finished, guessed = True, False
+    finished, guessed, total = True, False, None
     if query:
         try:
             with _only_search(request) as ticket:
-                albums, finished, guessed = search_albums(query, RECORDS, request.GET.get("typing") == "1", ticket)
+                albums, finished, guessed, total = search_albums(query, RECORDS, request.GET.get("typing") == "1", ticket)
             found = [_from_search(album) for album in albums]
         except Superseded:
             return JsonResponse({"error": "A newer search has taken over."}, status=409)
@@ -61,7 +61,7 @@ def records(request):
         album_index.prepare()
         found = _from_other_walls(request.user)
     response = JsonResponse({
-        "records": found, "finished": finished, "guessed": guessed, "undo_minutes": settings.FAVORITE_UNDO_MINUTES,
+        "records": found, "finished": finished, "guessed": guessed, "total": total, "undo_minutes": settings.FAVORITE_UNDO_MINUTES,
     })
     patch_cache_control(response, private=True, no_cache=True)
     return response
@@ -113,7 +113,7 @@ def _from_search(found):
         release=UUID(found["mbid"]), release_group=UUID(found["release_group_id"]),
         title=found["title"], artist=found["artist"], released=date(year, month, day),
     )
-    drawing = base64.b64encode(cover_design.draw(album, "front")).decode()
+    drawing = base64.b64encode(cover_design.draw(album, "front", textured=False)).decode()
     return _as_json(album, found["kinds"], {
         # It is drawn like it will be on the wall. The scan goes on top of it, if there is one.
         "front": f"data:image/svg+xml;base64,{drawing}",

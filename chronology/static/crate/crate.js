@@ -1,5 +1,6 @@
 import { Bin } from "./bin.js";
 import { HUNG, judge } from "./clerk.js";
+import { Count, EVERYTHING, fillers } from "./count.js";
 import { el, frontOf, layOver, move } from "./parts.js";
 import { backOf, findRecords, hang, loadWall } from "./server.js";
 import { StandInWall } from "./stand_in.js";
@@ -13,16 +14,18 @@ let styles;
 
 /**
  * Opens the crate over the page. documentation/crate.md describes the wall object.
+ * @param back what the button to leave says
+ * @param onChange is called when an album was hung or taken back
  * @returns a promise that resolves when the crate is closed
  */
-export async function openCrate({ wall, username } = {}) {
+export async function openCrate({ wall, username, onChange, back = "Back to the wall" } = {}) {
   styles ??= new Promise((resolve) => {
     const link = el("link", { rel: "stylesheet", href: new URL("crate.css", import.meta.url).href });
     link.onload = link.onerror = resolve;
     document.head.append(link);
   });
   const [json] = await Promise.all([wall ? null : loadWall(username), styles]);
-  return new Promise((resolve) => new Crate(wall ?? new StandInWall(json), resolve));
+  return new Promise((resolve) => new Crate(wall ?? new StandInWall(json), resolve, onChange, back));
 }
 
 /** Shows the tag for an album that was hung before this page was opened, if it can still be taken back. */
@@ -44,9 +47,11 @@ class Crate {
   #turned = false;
   #busy = false;
 
-  constructor(wall, onClose) {
+  constructor(wall, onClose, onChange, back) {
+    this.onChange = onChange;
     this.wall = wall;
     this.#build();
+    this.leave.textContent = back;
     this.#scene("browse");
     document.body.append(this.node);
     this.node.addEventListener("close", () => {
@@ -54,9 +59,16 @@ class Crate {
       clearTimeout(this.#typing);
       this.#tag?.moveTo(document.body);
       this.node.remove();
+      window.visualViewport?.removeEventListener("resize", this.#fit);
+      window.visualViewport?.removeEventListener("scroll", this.#fit);
+      removeEventListener("resize", this.#fit);
       onClose();
     });
     this.node.showModal();
+    window.visualViewport?.addEventListener("resize", this.#fit);
+    window.visualViewport?.addEventListener("scroll", this.#fit);
+    addEventListener("resize", this.#fit);
+    this.#fit();
     this.input.focus();
     this.#look("");
     offerUndo(wall, this.node, this.#takenBack).then((tag) => (this.#tag = tag));
@@ -69,8 +81,10 @@ class Crate {
       id: "crate-query", type: "search", autocomplete: "off", spellcheck: false, maxLength: 200,
       placeholder: "album or band", enterKeyHint: "search",
     });
-    this.status = el("p.crate-status", { role: "status" });
-    this.card = el("form.crate-card", {}, el("label", { htmlFor: "crate-query" }, "Looking for"), this.input, this.status);
+    this.status = el("span.crate-status", { role: "status" });
+    const number = el("strong", { "aria-hidden": "true" });
+    this.card = el("form.crate-card", {},
+      el("label", { htmlFor: "crate-query" }, "Looking for"), this.input, el("p.crate-count", {}, number, this.status));
     this.card.onsubmit = (event) => event.preventDefault();
 
     this.tagTitle = el("strong");
@@ -79,10 +93,15 @@ class Crate {
     this.tagNode = el("div.crate-tag", { hidden: true },
       el("p", { "aria-live": "polite" }, this.tagTitle, this.tagArtist), this.pull);
 
+    const pack = el("canvas.crate-pack", { "aria-hidden": "true" });
     const records = el("div.crate-records", { role: "group", "aria-label": "Records in the crate" });
     this.binNode = el("div.crate-bin", {},
-      records, el("div.crate-front", {}, el("span.crate-stamp", { "aria-hidden": "true" }, "LPs A–Z"), this.card, this.tagNode));
-    this.bin = new Bin(records, { onTurn: () => this.#label(), onPull: () => this.#pullOut() });
+      el("div.crate-well", {},
+        el("i.crate-floor"), el("i.crate-back"), el("i.crate-side.is-left"), el("i.crate-side.is-right"), pack, records,
+        el("i.crate-front"), el("i.crate-rim.is-left"), el("i.crate-rim.is-right"), el("i.crate-rim.is-front")),
+      this.tagNode);
+    this.bin = new Bin(records, pack, { onTurn: () => this.#label(), onPull: () => this.#pullOut() });
+    this.count = new Count(number, (count) => this.bin.pad(fillers(count, this.bin.records.length)));
 
     this.sleeve = el("div.crate-sleeve");
     this.hand = el("div.crate-hand", { hidden: true }, this.sleeve);
@@ -94,15 +113,19 @@ class Crate {
     this.note = el("section.crate-note", { hidden: true, "aria-label": "The person behind the counter", tabIndex: -1 },
       this.remark, this.facts, this.answers);
 
-    this.leave = el("button.crate-leave", { type: "button", onclick: () => this.node.close() }, "Back to the wall");
+    this.leave = el("button.crate-leave", { type: "button", onclick: () => this.node.close() });
     this.node = el("dialog.crate", { "aria-label": "Add a record" },
       el("div.crate-room"), ...(this.wall.node ? [this.wall.node] : []),
-      this.binNode, this.hand, this.turn, this.note, this.leave);
+      this.card, this.binNode, this.hand, this.turn, this.note, this.leave);
     this.node.classList.toggle("over-wall", !this.wall.node);
 
     this.input.oninput = () => {
       clearTimeout(this.#typing);
       this.#typing = setTimeout(() => this.#look(this.input.value), TYPING_PAUSE);
+      // The answer has the real number. Until then every letter gets rid of some.
+      if (!this.input.value.trim() || this.input.value.trim() === this.#asked) return;
+      this.status.textContent = "left. Digging…";
+      this.count.run(Math.max(this.bin.records.length, Math.round(this.count.goal / 9)));
     };
     this.node.addEventListener("keydown", (event) => this.#key(event));
     this.node.addEventListener("cancel", (event) => {
@@ -117,9 +140,18 @@ class Crate {
     });
   }
 
+  /** Leaves room for the keyboard of a phone, which covers part of the page without resizing it. */
+  #fit = () => {
+    const { height, offsetTop } = window.visualViewport ?? { height: innerHeight, offsetTop: 0 };
+    this.node.style.setProperty("--view", `${Math.round(height)}px`);
+    this.node.style.top = `${Math.round(offsetTop)}px`;
+    this.node.classList.toggle("is-short", height < 560);
+    this.bin.pad(fillers(this.count.goal, this.bin.records.length));
+  };
+
   #scene(name) {
     this.node.dataset.scene = name;
-    this.binNode.inert = name !== "browse";
+    this.binNode.inert = this.card.inert = name !== "browse";
     this.note.hidden = name === "browse";
     this.turn.hidden = name !== "hold";
   }
@@ -140,7 +172,10 @@ class Crate {
     } else if (event.key === "Enter" && typing) {
       event.preventDefault();
       // Never pull out what an older search found.
-      if (this.input.value.trim() === this.#asked) this.#pullOut();
+      if (this.input.value.trim() === this.#asked) {
+        // On a phone the same key only means that the keyboard can go.
+        if (matchMedia("(pointer: coarse)").matches) this.input.blur(); else this.#pullOut();
+      }
       else { clearTimeout(this.#typing); this.#look(this.input.value, false); }
     }
   }
@@ -164,7 +199,7 @@ class Crate {
     const isOld = () => search.signal.aborted;
     this.#asked = null;
     this.#digging = true;
-    this.status.textContent = query ? "Digging…" : "";
+    this.status.textContent = query ? "left. Digging…" : "";
 
     if (typing && query) {
       // A failure here says nothing, because the thorough search comes next.
@@ -194,19 +229,22 @@ class Crate {
     }
   }
 
-  #fill(query, { records, undo_minutes, finished, guessed }) {
+  #fill(query, { records, undo_minutes, finished, guessed, total }) {
     // More records for the same search arrive around the one you are looking at.
     this.bin.fill(records, this.#asked === query);
     this.#asked = query;
     this.#digging = !finished;
     this.#undoMinutes = undo_minutes;
-    this.status.textContent = guessed ? "Not a thing. Did you mean one of these?" : finished ? this.#found(query, records.length) : `${records.length} so far. Still digging…`;
+    this.count.run(query ? Math.max(total ?? 0, records.length) : EVERYTHING);
+    this.status.textContent = guessed ? "with a name like that. Did you mean one of these?"
+      : finished ? this.#found(query, records.length) : "so far. Still digging…";
   }
 
   #found(query, count) {
-    if (!query) return count ? "These are up on other people's walls." : "Write down what you're after.";
-    if (!count) return "Not in here. Try fewer words, or check the spelling.";
-    return count === 1 ? "One. Must be it." : `${count} in the crate. Flip through.`;
+    if (!query) return count ? "records, give or take. These hang on other walls." : "records, give or take. What are you after?";
+    if (!count) return "left. Try fewer words, or check the spelling.";
+    if (count === 1) return "left. Must be it.";
+    return this.count.goal > count ? `left. These are the ${count} best known.` : "left. Flip through.";
   }
 
   // ---- Holding it ----
@@ -315,6 +353,7 @@ class Crate {
       return;
     }
 
+    this.onChange?.();
     // While MusicBrainz is down the server doesn't know the year yet, but the search did.
     const placed = { ...album, year: album.year ?? record.year, title: album.title || record.title, artist: album.artist || record.artist };
     const left = album.undo_until ? new Date(album.undo_until) - new Date(album.added_at) : 0;
@@ -358,6 +397,7 @@ class Crate {
   }
 
   #takenBack = () => {
+    this.onChange?.();
     if (this.node.isConnected && this.node.dataset.scene === "hung") this.#another();
   };
 }

@@ -7,6 +7,7 @@ import threading
 import unicodedata
 import uuid
 from collections.abc import Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import NamedTuple, Optional, Union
@@ -22,16 +23,33 @@ import musicbrainz_mirror
 logger = logging.getLogger(__name__)
 
 
+class _Limits(threading.local):
+    tries, timeout = 3, 10
+
+
+_limits = _Limits()
+
+
+@contextmanager
+def _hurry():
+    """For questions to the website that can do without an answer."""
+    _limits.tries, _limits.timeout = 1, 2
+    try:
+        yield
+    finally:
+        _limits.tries, _limits.timeout = _Limits.tries, _Limits.timeout
+
+
 class _OpenerWithTimeout:
     def __init__(self, opener):
         self.opener = opener
 
     def open(self, *args):
-        return self.opener.open(*args, timeout=10)
+        return self.opener.open(*args, timeout=_limits.timeout)
 
 
 def _read_with_limits(opener, request, body=None, _read=musicbrainzngs.musicbrainz._safe_read):
-    return _read(_OpenerWithTimeout(opener), request, body, max_retries=3)
+    return _read(_OpenerWithTimeout(opener), request, body, max_retries=_limits.tries)
 
 
 # By default it waits forever for an answer, and keeps trying for a minute. It has no setting for either.
@@ -80,6 +98,8 @@ class Found(NamedTuple):
     finished: bool = True
     # True when nothing has the words that were written, and these are only spelled almost like them.
     guessed: bool = False
+    # How many albums have the words, which can be far more than are returned.
+    total: int = 0
 
 
 def search_albums(query: str, limit=24, typing=False, ticket=None) -> Found:
@@ -94,45 +114,48 @@ def search_albums(query: str, limit=24, typing=False, ticket=None) -> Found:
         return Found([])
 
     has_mirror = musicbrainz_mirror.is_configured()
-    known = _search_index(query, limit) if has_mirror else []
+    known = _search_index(query) if has_mirror else []
     if len(known) >= ENOUGH:
-        return Found(_as_albums(known, query, limit))
+        return _found(known, query, limit, total=album_index.count(album_index.words_of(query)))
     if typing and has_mirror:
-        return Found(_as_albums(known, query, limit), finished=False)
+        return _found(known, query, limit, finished=False)
 
     ticket.check()
-    rows = known + _search_mirror(query, limit, ticket) if has_mirror else []
+    unknown = _search_mirror(query, limit, ticket) if has_mirror else None
     ticket.check()
-    if rows:
-        return Found(_as_albums(rows, query, limit))
+    if rows := known + (unknown or []):
+        return _found(rows, query, limit)
     if has_mirror:
-        similar = _search_index(query, limit, misspelled=True)
+        similar = _search_index(query, misspelled=True)
         if similar:
-            return Found(_as_albums(similar, query, limit), guessed=True)
-    return Found(_search_website(query, limit, ticket))
+            return _found(similar, query, limit, guessed=True)
+    if unknown is None:
+        albums = _search_website(query, limit, ticket)
+    else:
+        # The local database has looked too, so the website rarely knows more. It is not worth much waiting.
+        try:
+            with _hurry():
+                albums = _search_website(query, limit, ticket)
+        except musicbrainzngs.WebServiceError as error:
+            logger.info("The website could not say if it has more: %s", error)
+            albums = []
+    return Found(albums, total=len(albums))
 
 
-def _search_index(query: str, limit: int, misspelled=False) -> list[dict]:
+def _found(rows: list[dict], query: str, limit: int, total=0, **more) -> Found:
+    albums = _as_albums(rows, query, limit)
+    return Found(albums, total=max(total, len(albums)), **more)
+
+
+def _search_index(query: str, misspelled=False) -> list[dict]:
     album_index.prepare()
     words = album_index.words_of(query)
     if misspelled:
-        return _look_up(album_index.search_misspelled(words) or [], words, limit)
+        return album_index.search_misspelled(words) or []
     found = album_index.search(words) or []
     if "by" in words[1:-1] and len(found) < ENOUGH:
         found += album_index.search([word for word in words if word != "by"]) or []
-    return _look_up(found, words, limit)
-
-
-def _look_up(found: list[dict], words: list[str], limit: int) -> list[dict]:
-    if not found:
-        return []
-    best = sorted(found, key=lambda row: -_score(row, words))[:limit]
-    try:
-        # The index doesn't have the dates and releases.
-        return musicbrainz_mirror.get_albums(list(dict.fromkeys(row["release_group_id"] for row in best)))
-    except psycopg.Error as error:
-        logger.warning("Could not get albums from the local database: %s", error)
-        return []
+    return found
 
 
 def _score(row: dict, words: list[str]) -> float:
@@ -190,13 +213,14 @@ def _guess_splits(query: str) -> list[tuple[str, str]]:
     ]
 
 
-def _search_mirror(query: str, limit: int, ticket: Ticket) -> list[dict]:
+def _search_mirror(query: str, limit: int, ticket: Ticket) -> Optional[list[dict]]:
+    """Returns None when the local database can't answer."""
     try:
         results = musicbrainz_mirror.search_albums(_split_query(query), limit, _guess_splits(query), ticket)
     except psycopg.Error as error:
         if not ticket.is_cancelled:
             logger.warning("Searching the MusicBrainz website, because the local database failed: %s", error)
-        return []
+        return None
     return [row for rows in results for row in rows]
 
 
