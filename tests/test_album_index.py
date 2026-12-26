@@ -15,7 +15,8 @@ def known(title, artist, releases):
 
 ALBUMS = [
     known("Back in Black", "AC/DC", 90), known("OK Computer", "Radiohead", 39), known("Who’s Next", "The Who", 38),
-    known("Transatlanticism", "Death Cab for Cutie", 30), known("Homogenic", "Björk", 25), known("Death", "Death", 2),
+    known("Transatlanticism", "Death Cab for Cutie", 30), known("Homogenic", "Björk", 25), known("Led Zeppelin IV", "Led Zeppelin", 80),
+    known("Death", "Death", 2),
 ]
 
 
@@ -54,22 +55,46 @@ class AlbumIndexTests(SimpleTestCase):
             with self.subTest(query=query):
                 self.assertIsNotNone(album_index.search(album_index.words_of(query)))
 
+    def test_forgives_small_misspellings(self):
+        self._build()
+        for query, title in (
+            ("led zepplon", "Led Zeppelin IV"), ("raidohead computer", "OK Computer"), ("transatlantisism", "Transatlanticism"),
+            ("homogenc bjork", "Homogenic"),
+        ):
+            with self.subTest(query=query):
+                words = album_index.words_of(query)
+                self.assertEqual(album_index.search(words), [])
+                self.assertEqual([row["title"] for row in album_index.search_misspelled(words)], [title])
+        self.assertEqual(album_index.search_misspelled(["zebra", "crossing"]), [])
+
     def test_a_new_index_replaces_the_old_one(self):
         self._build()
         self._build()
 
         self.assertEqual(self._titles("computer"), ["OK Computer"])
 
-    @patch("music_brainz_integration.musicbrainz_mirror.get_albums")
-    def test_typing_shows_what_the_index_has(self, get_albums):
-        self._build()
-        get_albums.side_effect = lambda ids: [
+    @staticmethod
+    def _get_albums(ids):
+        return [
             album | {"release_group_id": album["gid"], "mbid": "release", "kinds": ["Album"], "exact": False,
                      "date_year": 1997, "date_month": None, "date_day": None}
             for album in ALBUMS if album["gid"] in ids
         ]
 
-        albums, finished = music_brainz_integration.search_albums("ok computer by radioh", typing=True)
+    def test_typing_shows_what_the_index_has(self):
+        self._build()
+        with patch("music_brainz_integration.musicbrainz_mirror.get_albums", self._get_albums):
+            albums, finished, _ = music_brainz_integration.search_albums("ok computer by radioh", typing=True)
 
         self.assertEqual([album["title"] for album in albums], ["OK Computer"])
         self.assertFalse(finished)
+
+    @patch("music_brainz_integration.musicbrainz_mirror.search_albums", return_value=[[], []])
+    def test_misspellings_are_only_guessed_when_nothing_has_the_words(self, search):
+        self._build()
+        with patch("music_brainz_integration.musicbrainz_mirror.get_albums", self._get_albums):
+            found = music_brainz_integration.search_albums("led zepplon")
+
+        search.assert_called_once()
+        self.assertEqual([album["title"] for album in found.albums], ["Led Zeppelin IV"])
+        self.assertTrue(found.finished and found.guessed)

@@ -194,13 +194,13 @@ class Crate {
     }
   }
 
-  #fill(query, { records, undo_minutes, finished }) {
+  #fill(query, { records, undo_minutes, finished, guessed }) {
     // More records for the same search arrive around the one you are looking at.
     this.bin.fill(records, this.#asked === query);
     this.#asked = query;
     this.#digging = !finished;
     this.#undoMinutes = undo_minutes;
-    this.status.textContent = finished ? this.#found(query, records.length) : `${records.length} so far. Still digging…`;
+    this.status.textContent = guessed ? "Not a thing. Did you mean one of these?" : finished ? this.#found(query, records.length) : `${records.length} so far. Still digging…`;
   }
 
   #found(query, count) {

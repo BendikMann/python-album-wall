@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Optional, Union
+from typing import NamedTuple, Optional, Union
 from uuid import UUID
 
 import musicbrainzngs
@@ -74,38 +74,56 @@ class Ticket:
             raise Superseded
 
 
-def search_albums(query: str, limit=24, typing=False, ticket=None) -> tuple[list[dict], bool]:
+class Found(NamedTuple):
+    albums: list[dict]
+    # False when a search that isn't for typing may find more.
+    finished: bool = True
+    # True when nothing has the words that were written, and these are only spelled almost like them.
+    guessed: bool = False
+
+
+def search_albums(query: str, limit=24, typing=False, ticket=None) -> Found:
     """Finds albums by title, artist or both, also when the last word is not finished yet.
 
-    Returns the albums, and whether that is everything. While someone is typing only the fast index
-    is used if there is a local database, so that half a word doesn't start a slow search.
+    While someone is typing only the fast index is used if there is a local database, so that half
+    a word doesn't start a slow search.
     """
     ticket = ticket or Ticket()
     query = " ".join(query.split())
     if not query:
-        return [], True
+        return Found([])
 
     has_mirror = musicbrainz_mirror.is_configured()
     known = _search_index(query, limit) if has_mirror else []
     if len(known) >= ENOUGH:
-        return _as_albums(known, query, limit), True
+        return Found(_as_albums(known, query, limit))
     if typing and has_mirror:
-        return _as_albums(known, query, limit), False
+        return Found(_as_albums(known, query, limit), finished=False)
 
     ticket.check()
     rows = known + _search_mirror(query, limit, ticket) if has_mirror else []
     ticket.check()
     if rows:
-        return _as_albums(rows, query, limit), True
-    return _search_website(query, limit, ticket), True
+        return Found(_as_albums(rows, query, limit))
+    if has_mirror:
+        similar = _search_index(query, limit, misspelled=True)
+        if similar:
+            return Found(_as_albums(similar, query, limit), guessed=True)
+    return Found(_search_website(query, limit, ticket))
 
 
-def _search_index(query: str, limit: int) -> list[dict]:
+def _search_index(query: str, limit: int, misspelled=False) -> list[dict]:
     album_index.prepare()
     words = album_index.words_of(query)
+    if misspelled:
+        return _look_up(album_index.search_misspelled(words) or [], words, limit)
     found = album_index.search(words) or []
     if "by" in words[1:-1] and len(found) < ENOUGH:
         found += album_index.search([word for word in words if word != "by"]) or []
+    return _look_up(found, words, limit)
+
+
+def _look_up(found: list[dict], words: list[str], limit: int) -> list[dict]:
     if not found:
         return []
     best = sorted(found, key=lambda row: -_score(row, words))[:limit]

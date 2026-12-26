@@ -40,7 +40,7 @@ class TestSearch(SimpleTestCase):
             [album("Day", release_count=9), album("Month", release_count=5, date_day=None), album("Year", date_month=None)], [],
         ]
 
-        results, _ = music_brainz_integration.search_albums(" OK  Computer")
+        results, *_ = music_brainz_integration.search_albums(" OK  Computer")
 
         mirror.assert_called_once_with(
             [("OK Computer", ""), ("", "OK Computer")], 24, [("OK", "Computer"), ("Computer", "OK")], ANY
@@ -53,7 +53,7 @@ class TestSearch(SimpleTestCase):
         for error in (psycopg.OperationalError("down"), psycopg.errors.QueryCanceled("too slow")):
             mirror.side_effect = error
             with self.assertLogs("music_brainz_integration", "WARNING"):
-                results, _ = music_brainz_integration.search_albums("OK Computer")
+                results, *_ = music_brainz_integration.search_albums("OK Computer")
             self.assertEqual([result["mbid"] for result in results], ["official"])
 
         mirror.side_effect, mirror.return_value = None, [[], []]
@@ -74,13 +74,13 @@ class TestSearch(SimpleTestCase):
             website_album("Undated", **{"first-release-date": ""}), website_album("Empty", **{"release-list": []}),
         ]}
 
-        self.assertEqual(music_brainz_integration.search_albums("x"), ([], True))
+        self.assertEqual(music_brainz_integration.search_albums("x").albums, [])
 
     def test_known_records_come_before_unknown_ones_with_the_same_name(self, mirror, website):
         famous, tribute = album("OK Computer", "Radiohead", 39), album("Radiohead", "Various Artists", 1)
         mirror.return_value = [[tribute], [famous]]
 
-        results, _ = music_brainz_integration.search_albums("radiohead")
+        results, *_ = music_brainz_integration.search_albums("radiohead")
 
         self.assertEqual([result["title"] for result in results], ["OK Computer", "Radiohead"])
 
@@ -90,12 +90,12 @@ class TestSearch(SimpleTestCase):
         mirror.side_effect = lambda searches, limit, guesses, ticket: [rows.get(pair, []) for pair in searches + guesses]
 
         for query in ("ok computer radiohead", "radiohead ok computer"):
-            results, _ = music_brainz_integration.search_albums(query)
+            results, *_ = music_brainz_integration.search_albums(query)
             self.assertEqual(results[0]["mbid"], real["mbid"])
         website.assert_not_called()
 
     def test_typing_does_not_start_slow_searches(self, mirror, website):
-        self.assertEqual(music_brainz_integration.search_albums("dea", typing=True), ([], False))
+        self.assertEqual(music_brainz_integration.search_albums("dea", typing=True), ([], False, False))
 
         mirror.assert_not_called()
         website.assert_not_called()
@@ -123,7 +123,7 @@ class TestSearch(SimpleTestCase):
         exact, tribute, by_artist = album("Stand by Me"), album("Stand by Me Tribute"), album("Stand", "Me")
         mirror.return_value = [[tribute, exact], [], [by_artist]]
 
-        results, _ = music_brainz_integration.search_albums("stand by me")
+        results, *_ = music_brainz_integration.search_albums("stand by me")
 
         self.assertEqual(mirror.call_args.args[0][2], ("stand", "me"))
         self.assertEqual(results[-1]["title"], "Stand by Me Tribute")

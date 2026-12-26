@@ -46,11 +46,11 @@ def records(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Log in to add albums."}, status=401)
     query = request.GET.get("q", "").strip()[:MAX_QUERY]
-    finished = True
+    finished, guessed = True, False
     if query:
         try:
             with _only_search(request) as ticket:
-                albums, finished = search_albums(query, RECORDS, request.GET.get("typing") == "1", ticket)
+                albums, finished, guessed = search_albums(query, RECORDS, request.GET.get("typing") == "1", ticket)
             found = [_from_search(album) for album in albums]
         except Superseded:
             return JsonResponse({"error": "A newer search has taken over."}, status=409)
@@ -60,7 +60,9 @@ def records(request):
         # Someone has opened the crate, and will probably search in a moment.
         album_index.prepare()
         found = _from_other_walls(request.user)
-    response = JsonResponse({"records": found, "finished": finished, "undo_minutes": settings.FAVORITE_UNDO_MINUTES})
+    response = JsonResponse({
+        "records": found, "finished": finished, "guessed": guessed, "undo_minutes": settings.FAVORITE_UNDO_MINUTES,
+    })
     patch_cache_control(response, private=True, no_cache=True)
     return response
 

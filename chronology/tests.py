@@ -95,7 +95,7 @@ class CrateTests(FakeMusicBrainz, TestCase):
 
     @patch("chronology.crate.search_albums")
     def test_found_records_have_a_cover_at_once(self, search):
-        search.return_value = [found(), found("Kid A", "2000"), found("<b>", "2003-06")], True
+        search.return_value = [found(), found("Kid A", "2000"), found("<b>", "2003-06")], True, False
 
         response = self.client.get(reverse("records-api"), {"q": " radiohead "})
 
@@ -118,7 +118,7 @@ class CrateTests(FakeMusicBrainz, TestCase):
                     if crate == "other":
                         self.assertFalse(ticket.is_cancelled)
                 ticket.check()
-            return [], True
+            return [], True, False
         search.side_effect = search_albums
 
         response = self.client.get(reverse("records-api"), {"q": "dea", "crate": "mine", "typing": "1"})
