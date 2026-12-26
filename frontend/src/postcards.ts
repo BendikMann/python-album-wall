@@ -28,7 +28,8 @@ const CARDS = 6, OPPOSITES = 2;
 const names: Record<Kind, string> = { similar: "Similar taste", opposite: "Opposite taste", others: "Another wall" };
 
 export class Postcards implements Extension {
-  width = 0;
+  private wide = 0;
+  width() { return this.wide; }
   private username = "";
   private cards: Card[] = [];
   private seen = "";
@@ -55,7 +56,7 @@ export class Postcards implements Extension {
     const group = new THREE.Group();
     const fit = Math.max(1, Math.floor((height + 0.6) / (H + GAP_Y)));
     const columns = Math.ceil(this.cards.length / fit), rows = Math.ceil(this.cards.length / columns) || 1;
-    this.width = columns ? columns * (W + GAP_X) + 0.35 : 0;
+    this.wide = columns ? columns * (W + GAP_X) + 0.35 : 0;
     this.cards.forEach((card, i) => {
       const column = Math.floor(i / rows), inColumn = Math.min(rows, this.cards.length - column * rows);
       const mesh = pinned(card);

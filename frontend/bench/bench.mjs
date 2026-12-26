@@ -1,9 +1,10 @@
 /*
  * Measures how smoothly the wall runs on a mid-priced phone, in an emulated browser. See "Smoothness" in README.md.
  *
- *   npm run bench                 everything, about four minutes
+ *   npm run bench                 everything, about five minutes
  *   npm run bench -- cabin        one room
  *   npm run bench -- --browser=msedge --card     with an installed Edge, painting on this computer's graphics card
+ *   npm run bench -- cabin --why  also says what the page was busy with
  *   npm run bench -- --json=results.json         also writes every number to a file
  *
  * It ends with an error when an operation misses the goal.
@@ -142,11 +143,21 @@ async function open(room) {
   await page.addInitScript({ path: here("plays.js") });
   await page.goto(`${site}#${room}`);
   await page.waitForFunction(() => document.body.classList.contains("hung"), null, { timeout: 90000, polling: 200 });
-  return { page, slow: (rate) => cdp.send("Emulation.setCPUThrottlingRate", { rate }) };
+  /** With --why, says what the page was busy with during a play that missed frames. */
+  const why = flag("why");
+  if (why) { await cdp.send("Profiler.enable"); await cdp.send("Profiler.setSamplingInterval", { interval: 500 }); }
+  const watch = async (on, name) => {
+    if (!why) return;
+    if (on) return void (await cdp.send("Profiler.start"));
+    const { profile } = await cdp.send("Profiler.stop"), nodes = new Map(profile.nodes.map((n) => [n.id, n.callFrame])), spent = new Map();
+    profile.samples.forEach((id, i) => { const f = nodes.get(id), key = `${f.functionName || "unnamed"} ${f.url.split("/").pop()}:${f.lineNumber + 1}:${f.columnNumber}`; spent.set(key, (spent.get(key) ?? 0) + profile.timeDeltas[i] / 1000); });
+    console.log(`     ${name}: ${[...spent].filter(([k]) => !/^\((idle|program)|phone.js|postMessage/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, ms]) => `${Math.round(ms)} ms ${k}`).join(", ")}`);
+  };
+  return { page, watch, slow: (rate) => cdp.send("Emulation.setCPUThrottlingRate", { rate }) };
 }
 
 for (const room of rooms) {
-  const { page, slow } = await open(room), rows = [];
+  const { page, slow, watch } = await open(room), rows = [];
   const play = (n) => page.evaluate(async (n) => {
     const { name, frames, start } = window.plays[n];
     phone.frames.length = 0;
@@ -158,6 +169,7 @@ for (const room of rooms) {
 
   // A long wall arrives, and someone walks along it while its covers are still coming in.
   await slow(slowdown);
+  await watch(true);
   note(await page.evaluate(async () => {
     albumWall.show(manyRecords(), albumWall.styleId);
     await phone.wait(40);
@@ -166,23 +178,22 @@ for (const room of rooms) {
     await phone.wait(170);
     return { name: "scroll while covers load", length: 170, frames: phone.frames.slice(), STEP: phone.STEP };
   }));
+  await watch(false, "scroll while covers load");
   await slow(1);
   await page.waitForFunction(() => !albumWall.hanging && (!albumWall.rooms || albumWall.rooms.size === 3), null, { timeout: 60000, polling: 200 }).catch(() => errors.push(`${room}: the other rooms were not ready in time`));
   await page.waitForTimeout(500);
   await slow(slowdown);
   await page.waitForTimeout(500);
-  const count = await page.evaluate(() => plays.length);
-  for (let n = 0; n < count; n++) note(await play(n));
-  // Changing rooms, there and back.
-  note(await page.evaluate(async () => {
-    const was = albumWall.styleId, other = was === "bar" ? "cabin" : "bar";
-    phone.frames.length = 0;
-    albumWall.setStyle(other);
-    await phone.wait(80);
-    albumWall.setStyle(was);
-    await phone.wait(80);
-    return { name: "change rooms and back", length: 160, frames: phone.frames.slice(), STEP: phone.STEP };
-  }));
+  // Every play three times, because now and then this computer is busy with something else. The middle result counts.
+  const count = await page.evaluate(() => plays.length), rounds = [];
+  for (let round = 0; round < 3; round++)
+    for (let n = 0; n < count; n++) {
+      await watch(true);
+      const { name, length, frames, STEP } = await play(n);
+      await watch(false, name);
+      (rounds[n] ??= []).push({ room, name, ...smooth(frames, length, STEP) });
+    }
+  for (const tries of rounds) rows.push(tries.sort((a, b) => a.missed - b.missed || a.slowest - b.slowest)[1]);
   await slow(1);
 
   // Painting: the same plays, stepped by hand, with every eighth frame really drawn.
@@ -190,7 +201,7 @@ for (const room of rooms) {
     const w = albumWall, out = {};
     phone.hold(true); phone.setPaint(true);
     w.advance(1 / 60, true); phone.sync();
-    for (const { name, frames, start } of [...plays]) {
+    for (const { name, frames, start } of plays) {
       if (name === "scroll") w.scrollGoal = w.range[0] + 4; else start();
       const times = [];
       for (let i = 0; i < frames; i++) {

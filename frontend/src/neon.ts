@@ -39,11 +39,9 @@ export function bend(text: string, x: number, y: number, height: number): Point[
     soften(soften(digits[Number(c)])).map(([px, py]) => [x + (from + i * step + px) * height, y + (py - 0.5) * height]));
 }
 
-export function tubes(strokes: Point[][], radius: number, z: number): THREE.BufferGeometry[] {
-  return strokes.map((stroke) => {
-    const curve = new THREE.CatmullRomCurve3(stroke.map(([x, y]) => new THREE.Vector3(x, y, z)), false, "centripetal");
-    return new THREE.TubeGeometry(curve, Math.min(48, stroke.length * 2), radius, 7);
-  });
+export function tube(stroke: Point[], radius: number, z: number) {
+  const curve = new THREE.CatmullRomCurve3(stroke.map(([x, y]) => new THREE.Vector3(x, y, z)), false, "centripetal");
+  return new THREE.TubeGeometry(curve, Math.min(48, stroke.length * 2), radius, 7);
 }
 
 /** Lit gas: nearly white where you look into the tube, and its own color toward the edges. */
@@ -65,26 +63,32 @@ export interface Pool { x: number; y: number; wide: number; high: number; color:
 export interface Area { left: number; bottom: number; width: number; height: number }
 
 /** Paints the light on the wall: red from the numbers, amber from under and over each shelf. Its square is used, for depth in the dark. */
-export function glow(area: Area, strokes: Point[][], shelves: { y: number; from: number; to: number }[], pools: Pool[] = []) {
-  const scale = Math.min(40, 4096 / area.width), make = () => {
+export function* glow(area: Area, strokes: Point[][], shelves: { y: number; from: number; to: number }[], pools: Pool[] = []): Generator<void, { map: THREE.CanvasTexture; air: THREE.CanvasTexture }> {
+  const scale = Math.min(40, 4096 / area.width), make = (part = 1) => {
     const c = document.createElement("canvas");
-    c.width = Math.ceil(area.width * scale); c.height = Math.ceil(area.height * scale);
+    c.width = Math.ceil(area.width * scale * part); c.height = Math.ceil(area.height * scale * part);
     return c;
   };
   const px = (x: number) => (x - area.left) * scale, py = (y: number) => (area.bottom + area.height - y) * scale;
 
   const halo = make(), h = halo.getContext("2d")!;
   h.globalCompositeOperation = "lighter";
-  h.lineCap = h.lineJoin = "round";
   for (const [blur, color, width] of [[0.05, "rgb(255 60 90 / .62)", 0.05], [0.22, "rgb(255 40 84 / .55)", 0.09], [0.7, "rgb(255 26 72 / .62)", 0.16], [1.3, "rgb(255 20 66 / .55)", 0.3]] as const) {
-    h.shadowBlur = blur * scale; h.shadowColor = color; h.strokeStyle = color; h.lineWidth = width * scale;
+    // A wide blur looks the same when it is painted small and enlarged, and takes far less time.
+    const part = blur > 0.5 ? 0.25 : blur > 0.1 ? 0.5 : 1, small = part < 1 ? make(part) : halo, s = small.getContext("2d")!, aside = halo.width * 2;
+    s.globalCompositeOperation = "lighter";
+    s.lineCap = s.lineJoin = "round";
+    s.shadowBlur = blur * scale * part; s.shadowColor = color; s.strokeStyle = color; s.lineWidth = width * scale * part;
     // Only the blur is wanted, so the stroke itself is drawn off to the side.
-    h.shadowOffsetX = halo.width * 2;
-    for (const stroke of strokes) {
-      h.beginPath();
-      stroke.forEach(([x, y], i) => h[i ? "lineTo" : "moveTo"](px(x) - halo.width * 2, py(y)));
-      h.stroke();
+    s.shadowOffsetX = aside * part;
+    for (const [n, stroke] of strokes.entries()) {
+      s.beginPath();
+      stroke.forEach(([x, y], i) => s[i ? "lineTo" : "moveTo"]((px(x) - aside) * part, py(y) * part));
+      s.stroke();
+      if (n % 24 === 23) yield;
     }
+    if (small !== halo) h.drawImage(small, 0, 0, halo.width, halo.height);
+    yield;
   }
 
   const wall = make(), g = wall.getContext("2d")!;

@@ -7,7 +7,7 @@
   const touch = (type, x, y) => canvas().dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true, button: 0 }));
   const middle = () => { const w = wall(); let best = 0; w.stacks.forEach((s, i) => { const d = (n) => Math.abs(w.stacks[n].x - w.scroll) + (w.stacks[n].sleeves[0].album.gatefold ? 0 : 9); if (d(i) < d(best)) best = i; }); return best; };
   const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
-  let clear;
+  let clear, was;
 
   /** A finger that swipes three times and lets go. */
   const swipe = async () => {
@@ -48,5 +48,7 @@
     { name: "zoom out again", frames: 80, start: () => wall().putBack() },
     { name: "step back", frames: 90, start: () => { wall().steppedBack = true; } },
     { name: "step forward", frames: 90, start: () => { wall().steppedBack = false; } },
+    { name: "change rooms", frames: 80, start: () => { was = wall().styleId; wall().setStyle(was === "bar" ? "cabin" : "bar"); } },
+    { name: "change rooms back", frames: 80, start: () => wall().setStyle(was) },
   ];
 })();

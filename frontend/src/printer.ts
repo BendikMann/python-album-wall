@@ -21,7 +21,7 @@ addEventListener("message", ({ data }: MessageEvent<Order>) => {
       for (const [url, picture] of pictures) given.set(url, picture);
       const canvas = await printPart(album, part, size, disc);
       // Graphics cards want their pictures upside down, and can't turn this kind by themselves.
-      const bitmap = await createImageBitmap(canvas, { imageOrientation: flip ? "flipY" : "from-image" });
+      const bitmap = await createImageBitmap(canvas, { imageOrientation: flip ? "flipY" : "from-image", premultiplyAlpha: flip ? "none" : "default" });
       desk.postMessage({ id, bitmap }, [bitmap]);
     } catch {
       desk.postMessage({ id }); // the page prints it instead

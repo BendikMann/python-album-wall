@@ -125,6 +125,8 @@ export class Sleeve {
   private front: THREE.MeshStandardMaterial;
   private back: THREE.MeshStandardMaterial;
   private made: Promise<void> | undefined;
+  /** The print for the wall, while a finer one takes its place. */
+  private spare: THREE.Texture | undefined;
 
   constructor(public album: Album, public place: number) {
     this.jitter = rng(hash(album.title + album.id))() * 2 - 1;
@@ -144,6 +146,8 @@ export class Sleeve {
     this.ready = true;
   }
   private wear(map: THREE.Texture) {
+    this.spare?.dispose();
+    this.spare = undefined;
     if (this.front.map !== white()) this.front.map?.dispose();
     this.front.map = map;
     this.front.color.set("#ffffff");
@@ -227,7 +231,12 @@ export class Sleeve {
     this.made = (async () => {
       await pause(420); // while it is on its way to the viewer
       await add("back", closeUp, on(this.back));
-      await add("front", closeUp, (map) => this.wear(map));
+      await add("front", closeUp, (map) => {
+        // The one for the wall is kept for when it goes back.
+        this.spare = this.front.map === white() ? undefined : this.front.map ?? undefined;
+        this.front.map = map;
+        this.front.color.set("#ffffff");
+      });
       if (album.gatefold) {
         await add("inside_left", closeUp, on(left));
         await add("inside_right", closeUp, on(right));
@@ -249,6 +258,7 @@ export class Sleeve {
     const detail = this.detail;
     if (!detail) return;
     this.detail = undefined;
+    if (this.spare) { this.front.map?.dispose(); this.front.map = this.spare; this.spare = undefined; }
     for (const child of [...this.root.children])
       if (child !== this.closed) {
         this.root.remove(child);

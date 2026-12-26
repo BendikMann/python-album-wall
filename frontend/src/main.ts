@@ -100,7 +100,7 @@ async function start() {
   function choose(id: string) {
     wall.setStyle(id);
     paint(id);
-    if (src) saveSetting(id);
+    if (src) { if (wall.contents.owner.is_you) saveSetting(id); }
     else try { localStorage.setItem("album-wall-style", id); } catch { /* only a convenience */ }
   }
   function paint(id: string) {
