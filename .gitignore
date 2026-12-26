@@ -8,4 +8,6 @@ media/
 staticfiles/
 sample_walls.sqlite3
 sample_media/
-album_index.*
+album_index.sqlite3
+album_index.partial
+test_album_index.*
