@@ -421,6 +421,7 @@ export class AlbumWall {
     sleeve.root.quaternion.copy(sleeve.goal.quaternion);
     sleeve.root.visible = true;
     this.scene.add(sleeve.root);
+    this.stir();
     this.on.changed();
     await new Promise((r) => setTimeout(r, 900));
   }
@@ -438,6 +439,7 @@ export class AlbumWall {
     this.data.stacks = this.data.stacks.filter((s) => s.albums.length);
     sleeve.goal.position.add(new THREE.Vector3(0.1, 0.5, 1.4));
     this.leaving.add(sleeve);
+    this.stir();
     this.on.changed();
     await new Promise((r) => setTimeout(r, 700));
     this.leaving.delete(sleeve);
@@ -674,7 +676,8 @@ export class AlbumWall {
     this.frame = requestAnimationFrame(this.tick);
     const moving = !!this.held || !!this.drag || this.dim < 0.98 || Math.abs(this.scroll - this.scrollGoal) > 0.003 || Math.abs(this.back - +this.steppedBack) > 0.003 || this.restless;
     // The crate for adding records covers most of the wall, so behind it only what moves is drawn.
-    if (!moving && now - this.stirred > 1000 && document.querySelector("dialog[open]")) { this.lastFrame = now; return; }
+    // Now and then it looks again, for pictures that arrived in the meantime.
+    if (!moving && gap < 500 && now - this.stirred > 1000 && document.querySelector("dialog[open]")) return;
     // At rest, half the frames look the same and use half the power.
     const resting = !this.held && now - this.lastTouch > 4000 && Math.abs(this.scroll - this.scrollGoal) < 0.2;
     // A frame's time can be from before the wall was built, and time must not run backwards.
