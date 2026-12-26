@@ -16,6 +16,8 @@ OPTIONS = (
 )
 
 GUESSING_SECONDS = 1
+# An album with this many releases is not a namesake that nobody meant.
+WELL_KNOWN = 5
 
 # MusicBrainz mostly uses typographic punctuation, and people type the plain kind. Some titles leave it out.
 _TYPOGRAPHIC = str.maketrans("'-", "’‐")
@@ -46,7 +48,7 @@ WITH hits AS (
     SELECT * FROM hits ORDER BY exact DESC, album DESC, release_count DESC, id LIMIT %(limit)s * 3
 )
 SELECT top.name AS title, top.artist, top.gid::text AS release_group_id, first.gid::text AS mbid,
-       top.album, top.release_count,
+       top.exact, top.album, top.release_count,
        array_remove(top.primary_kind || ARRAY(
            SELECT kind.name::text
              FROM release_group_secondary_type_join AS link
@@ -105,10 +107,13 @@ def _connect():
 def search_albums(searches, limit, guesses=()):
     """Returns the rows for each (title, artist) in searches and guesses. Either one can be empty.
 
-    Guesses only get GUESSING_SECONDS together. The ones that take longer have no rows.
+    Guesses are left out when a well known album has exactly the title. Otherwise they get
+    GUESSING_SECONDS together, and the ones that take longer have no rows.
     """
     with _connect() as connection:
         results = [_search(connection, title, artist, limit) for title, artist in searches]
+        if any(row["exact"] and row["release_count"] >= WELL_KNOWN for rows in results for row in rows):
+            return results
         end = time.monotonic() + GUESSING_SECONDS
         for title, artist in guesses:
             left = int((end - time.monotonic()) * 1000)

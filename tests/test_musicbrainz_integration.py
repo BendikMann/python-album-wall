@@ -121,13 +121,26 @@ class TestMirrorSearch(SimpleTestCase):
     @patch("musicbrainz_mirror._search")
     @patch("musicbrainz_mirror._connect")
     def test_a_slow_guess_does_not_lose_the_other_results(self, connect, search):
-        search.side_effect = [["title"], psycopg.errors.QueryCanceled("too slow"), ["guess"]]
+        title, guess = {"exact": False, "release_count": 9}, {"exact": True, "release_count": 9}
+        search.side_effect = [[title], psycopg.errors.QueryCanceled("too slow"), [guess]]
 
         results = musicbrainz_mirror.search_albums([("a b", "")], 5, [("a", "b"), ("b", "a")])
 
-        self.assertEqual(results, [["title"], [], ["guess"]])
+        self.assertEqual(results, [[title], [], [guess]])
+
+    @patch("musicbrainz_mirror._search")
+    @patch("musicbrainz_mirror._connect")
+    def test_guesses_only_when_no_well_known_album_has_the_title(self, connect, search):
+        for releases, searches in ((75, 1), (1, 2)):
+            search.reset_mock()
+            search.return_value = [{"exact": True, "release_count": releases}]
+
+            musicbrainz_mirror.search_albums([("abbey road", "")], 5, [("abbey", "road")])
+
+            self.assertEqual(search.call_count, searches)
 
 
+@override_settings(MUSICBRAINZ_DATABASE="")
 class TestWebsiteLimits(SimpleTestCase):
     @patch("musicbrainzngs.musicbrainz.time.sleep")
     @patch("musicbrainzngs.compat.build_opener")
