@@ -23,6 +23,7 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow:
 #tools, #hand { position: fixed; z-index: 2; transition: opacity .5s, visibility .5s; }
 #tools { left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; padding: 16px 20px; pointer-events: none; }
 #tools div { display: flex; gap: 8px; pointer-events: auto; }
+#tools div:last-child { margin-left: auto; }
 #styles { gap: 0 !important; }
 #styles button { border-radius: 0; }
 #styles button:first-child { border-radius: 3px 0 0 3px; }
@@ -61,6 +62,10 @@ body:not([data-mode="wall"]) #artist { margin: 0; font-size: clamp(18px, 1.5vw, 
   button { padding-inline: 12px; }
   #tools { padding: 12px; }
 }
+
+/* The crate's undo tag stays clear of the controls, a held album, and the display view. */
+body > .crate-undo { top: 20px; bottom: auto; }
+body:is(.holding, :not([data-mode="wall"])) > .crate-undo { display: none; }
 
 .unseen { position: fixed; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); list-style: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
