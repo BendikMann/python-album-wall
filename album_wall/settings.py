@@ -135,6 +135,9 @@ DATABASES = {
     }
 }
 
+# A local copy of the MusicBrainz database, see README.md. Without it, the MusicBrainz website is used.
+MUSICBRAINZ_DATABASE = os.environ.get("MUSICBRAINZ_DATABASE", "")
+
 # Should be changed to Redis or smthn similar in Prod
 CACHES = {
     "default": {
