@@ -35,4 +35,6 @@ uv run python manage.py serve_public
 
 The first command after `uv sync` lists what is missing. The last one updates the database, then runs the site and the tunnel until you press Ctrl+C. If cloudflared already runs as a Windows service, add `--no-tunnel`.
 
+Links to walls show a picture of the wall in chats. The site draws it with the Edge or Chrome on this computer, without opening a window. If neither is found, `--check` says so, and you can set `WALL_BROWSER` in `.env`.
+
 The site is online only while this runs, so the computer has to stay awake. Everything that can't be replaced is in `db.sqlite3`, so back that file up. The scans in `media/` are downloaded again when they are missing.

@@ -32,6 +32,13 @@ How walls work:
 - `python manage.py load_albums` loads everything that is missing at once, and `--again` looks for new scans.
 - Tests that touch walls use `chronology.testing.FakeMusicBrainz`.
 
+Sharing:
+
+- Links to a wall have a preview picture of the real 3D wall. `chronology/previews.py` draws it by opening the wall in a Chrome or Edge without a window, only when the wall has changed. Without a browser it is a collage.
+- The pictures are in `media/previews/` and can be deleted at any time. `WALL_BROWSER` names the browser when it isn't found.
+- `?record=<favorite id>` opens a wall with that album in hand, and `/tv/<username>/` is the wall for a TV or a live desktop.
+- `chronology/static/share/home.jpg` is the preview of the homepage.
+
 The 3D wall is in `frontend/`, and its README explains it. After changing it, run `npm run build` there and commit the result in `chronology/static/wall/`.
 
 Finding similar and opposite walls is the `discovery` app, described in `documentation/discovery.md`. `python manage.py sample_walls` runs the site with made-up people, on its own database.

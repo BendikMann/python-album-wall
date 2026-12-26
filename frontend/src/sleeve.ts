@@ -101,12 +101,21 @@ export class Sleeve {
 
   /** Paints the front at the size the wall needs. */
   async printFront(size: number) {
-    const canvas = await printPart(this.album, "front", size);
+    const canvas = await this.print(size);
     this.front.map?.dispose();
     this.front.map = asTexture(canvas);
     this.front.color.set("#ffffff");
     this.front.needsUpdate = true;
     this.ready = true;
+  }
+
+  print(size: number) { return printPart(this.album, "front", size); }
+
+  /** Shows another print of the front, and hands back the one that was there. */
+  swapFront(map: THREE.Texture | null) {
+    const before = this.front.map;
+    this.front.map = map;
+    return before;
   }
 
   get inHand() { return !!this.detail; }

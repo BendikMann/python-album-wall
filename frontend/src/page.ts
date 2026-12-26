@@ -13,6 +13,7 @@ export const markup = `
       <button id="turn">Turn over</button>
       <button id="open">Open</button>
       <button id="record">Slide record out</button>
+      <button id="share-record">Share</button>
       <button id="putback">Put back</button>
     </div>
     <div id="flip">
@@ -22,6 +23,7 @@ export const markup = `
   </section>
   <nav id="tools" aria-label="The room">
     <div id="styles" role="group" aria-label="Wall style"></div>
-    <div><button id="add" hidden>Add a record</button><button id="back">Step back</button><button id="show">Display</button></div>
+    <div><button id="add" hidden>Add a record</button><button id="back">Step back</button><button id="share-wall">Share</button><button id="show">Display</button></div>
   </nav>
+  <nav id="leave" aria-label="Display"><button id="fill">Fill the screen</button><a id="enter">Look around</a></nav>
 `;

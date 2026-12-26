@@ -105,6 +105,7 @@ def art_as_json(album: Album, face):
 def get_wall_context(user):
     stacks, unplaced = get_stacks(user)
     return {
+        "stacks": stacks,
         "yearly_favorite_cards": [_card(*stack[0]) for _, stack in stacks],
         "lookup_failed": _any_failed(unplaced),
     }

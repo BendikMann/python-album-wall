@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, crate
+from . import api, crate, sharing
 from .views import get_cover_art, UserView, UserYearView
 
 urlpatterns = [
@@ -14,5 +14,8 @@ urlpatterns = [
     path("albums/search/", crate.CrateView.as_view(), name="album-search"),
     path("albums/cover/<str:mbid>/", get_cover_art, name="album-cover"),
     path("users/<str:username>/", UserView.as_view(), name="user-view"),
+    path("users/<str:username>/preview.jpg", sharing.preview, name="wall-preview"),
+    path("users/<str:username>/picture/<str:token>/", sharing.PictureView.as_view(), name="wall-picture"),
+    path("tv/<str:username>/", sharing.TvView.as_view(), name="wall-tv"),
     path("users/<str:username>/<int:year>/", UserYearView.as_view(), name="user-year-view"),
 ]

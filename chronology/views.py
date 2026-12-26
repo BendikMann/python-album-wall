@@ -8,6 +8,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.generic import TemplateView
 
 import music_brainz_integration
+from chronology import previews
 from chronology.favorites import get_history_context, get_wall_context
 
 
@@ -48,6 +49,7 @@ class UserView(TemplateView):
         wall_owner = get_wall_owner(self.kwargs["username"])
         context["wall_owner"] = wall_owner
         context.update(get_wall_context(wall_owner))
+        context["link"] = previews.link_details(self.request, wall_owner, context["stacks"])
         return context
 
 
