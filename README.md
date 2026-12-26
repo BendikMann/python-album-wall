@@ -10,6 +10,20 @@ Processing the music data is done by the [MusicBrainz](https://musicbrainz.org/)
 
 We effectively act as a backend for storing the chronological history of users' favorite albums.
 
+## Running it on your computer
+
+Install [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+
+```powershell
+git clone https://github.com/BendikMann/python-album-wall
+cd python-album-wall
+uv sync
+uv run python manage.py migrate
+uv run python manage.py runserver
+```
+
+Open http://127.0.0.1:8000/accounts/signup/ and make an account. [Going public](documentation/cloudflare.md) is a separate step.
+
 ## Using a local copy of MusicBrainz
 
 The MusicBrainz website allows one request per second. MusicApp keeps [its own copy of the database](https://github.com/metabrainz/musicbrainz-docker),
