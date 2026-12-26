@@ -6,8 +6,10 @@ from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.cache import patch_cache_control
+from django.utils.decorators import method_decorator
 from django.utils.http import urlencode
 from django.views.decorators.cache import cache_page
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.generic import TemplateView
 from musicbrainzngs import WebServiceError
 
@@ -92,8 +94,10 @@ def get_wall_owner(username):
     return get_object_or_404(User.objects.exclude(username__contains="@"), username=username)
 
 
+# The wall saves its setting with a script, which reads the token from the cookie.
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class UserView(TemplateView):
-    template_name = "chronology/favorites.html"
+    template_name = "chronology/wall.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

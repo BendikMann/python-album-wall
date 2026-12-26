@@ -32,6 +32,8 @@ How walls work:
 - `python manage.py load_albums` loads everything that is missing at once, and `--again` looks for new scans.
 - Tests that touch walls use `chronology.testing.FakeMusicBrainz`.
 
+The 3D wall is in `frontend/`, and its README explains it. After changing it, run `npm run build` there and commit the result in `chronology/static/wall/`.
+
 Production settings come from environment variables or `.env` (see `.env.example`):
 
 - `SITE_DOMAIN` is the public address. It turns debug off and sets the allowed hosts, trusted origins and HTTPS proxy settings below.
