@@ -292,7 +292,7 @@ async function sendPicture(wall: AlbumWall, address: string) {
   const hung = wall.start(style);
   wall.pause();
   await hung;
-  await fetch(address, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: await wall.picture(1200, 630, { sign: true }) });
+  await fetch(address, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: await wall.picture(1200, 630) });
 }
 
 function say(text: string) {

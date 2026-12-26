@@ -2,15 +2,16 @@ import * as THREE from "three";
 import type { Album, Stack, Wall } from "./data";
 import { reflections, room } from "./light";
 import { clamp } from "./noise";
-import { finish, frame, type PictureOptions } from "./picture";
-import { disposeRoom, ownerSign, styles, type Layout, type RoomStyle } from "./rooms";
-import { asTexture, setAnisotropy, Sleeve } from "./sleeve";
+import { finish, frame } from "./picture";
+import { flicker } from "./neon";
+import { disposeRoom, styles, type Layout, type RoomStyle } from "./rooms";
+import { asTexture, printFor, rehearsal, setCloseUp, Sleeve } from "./sleeve";
 
 export type Mode = "wall" | "display" | "still";
 export interface Held { album: Album; place: number; count: number; next?: Album; open: boolean; pulled: boolean }
 /** Something else in the room, such as postcards pinned beside the stacks. */
 export interface Extension {
-  /** Room it needs to the right of the owner's name, in sleeves. */
+  /** Room it needs to the right of the stacks, in sleeves. */
   width: number;
   /** Builds its objects, with x = 0 where that room begins. Called again when the setting or shape changes. */
   build(space: { height: number; style: RoomStyle }): THREE.Object3D;
@@ -24,15 +25,17 @@ export interface WallEvents {
   held(held: Held | null): void;
   exitDisplay(): void;
 }
-interface Stack3D { id: string; year: number; sleeves: Sleeve[]; x: number; y: number }
+interface Stack3D { id: string; year: number; sleeves: Sleeve[]; x: number; y: number; /** What its sleeves were last arranged for. */ pose?: string }
 
+/** Where something else may begin, past the newest stack. */
+const BESIDE = 1.1;
 const PITCH = 1.42, FOV = 34, TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
 
 export class AlbumWall {
   stacks: Stack3D[] = [];
   mode: Mode = "wall";
   steppedBack = false;
-  /** Set before start() on the home page: a note hangs where the owner's name would be, and the wall opens there. */
+  /** Set before start() on the home page: a note hangs beside the stacks, and the wall opens there. */
   welcoming = false;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -77,12 +80,13 @@ export class AlbumWall {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Records hang still most of the time, so their shadows are only drawn again when one moves.
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    setAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
+    printFor(this.renderer);
 
     this.key.castShadow = true;
-    this.key.shadow.mapSize.set(2048, 2048);
-    this.key.shadow.radius = 3.5;
+    this.key.shadow.radius = 2;
     this.key.shadow.bias = -0.0004;
     this.key.shadow.normalBias = 0.006;
     this.scene.add(this.key, this.key.target);
@@ -92,7 +96,14 @@ export class AlbumWall {
     const n = 130, spots = new Float32Array(n * 3);
     for (let i = 0; i < spots.length; i++) spots[i] = Math.random();
     const motes = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(spots, 3));
-    this.dust = new THREE.Points(motes, new THREE.PointsMaterial({ size: 0.011, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const mote = new THREE.PointsMaterial({ size: 0.011, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending });
+    mote.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = room.uTime;
+      shader.vertexShader = `uniform float uTime;\n${shader.vertexShader}`.replace("#include <begin_vertex>",
+        "vec3 transformed = fract(position + uTime * vec3(.0016 + position.z * .002, -.002 - position.x * .004, 0.));");
+    };
+    this.dust = new THREE.Points(motes, mote);
+    this.dust.scale.set(9, 5, 1.8);
     this.dust.frustumCulled = false;
     this.scene.add(this.dust);
     this.listen();
@@ -115,6 +126,14 @@ export class AlbumWall {
     this.lastFrame = performance.now();
     this.frame = requestAnimationFrame(this.tick);
     await this.hang();
+    await this.rehearse();
+  }
+
+  /** Gets everything ready that the first album in someone's hands will need. */
+  private async rehearse() {
+    const { group, textures } = rehearsal();
+    await this.renderer.compileAsync(group, this.camera, this.scene).catch(() => {});
+    for (const texture of textures) { await new Promise((r) => setTimeout(r, 30)); this.renderer.initTexture(texture); }
   }
 
   /** Leaves this wall for another one: the lights go down, and come up over there. */
@@ -179,14 +198,16 @@ export class AlbumWall {
 
   private arrange() {
     const portrait = this.camera.aspect < 1;
-    const rows = Math.min(portrait ? this.style.portraitRows : this.style.landscapeRows, Math.max(1, this.stacks.length));
+    const usual = portrait ? this.style.portraitRows : this.style.landscapeRows, n = this.stacks.length;
+    // A very long wall gets one more ledge, so that it still fits a room.
+    const rows = Math.min(n > usual * 12 + 4 ? usual + 1 : usual, Math.max(this.style.leastRows, n));
     this.layout = this.place(this.stacks, rows);
-
-    if (this.roomGroup) { this.scene.remove(this.roomGroup); disposeRoom(this.roomGroup); }
-    this.roomGroup = this.style.build(this.layout);
-    if (!this.welcoming) this.roomGroup.add(this.sign(this.layout, this.data.owner.is_you));
-    this.scene.add(this.roomGroup);
     this.placeExtension();
+    if (this.roomGroup) { this.scene.remove(this.roomGroup); disposeRoom(this.roomGroup); }
+    this.layout = this.place(this.stacks, rows, this.extension ? BESIDE + this.extension.width : 0);
+    this.roomGroup = this.furnish(this.layout);
+    this.scene.add(this.roomGroup);
+    this.renderer.compileAsync(this.roomGroup, this.camera, this.scene).catch(() => {});
 
     this.scene.environment?.dispose();
     this.scene.environment = reflections(this.renderer, this.style.panels, this.style.ambient);
@@ -194,33 +215,38 @@ export class AlbumWall {
     this.scene.background = new THREE.Color(this.style.ambient);
     this.key.color.set(this.style.key.color);
     this.key.intensity = this.style.key.power;
+    room.uSpotColor.value.setRGB(...this.style.spot);
     this.renderer.toneMappingExposure = this.style.exposure;
     (this.dust.material as THREE.PointsMaterial).color.set(this.style.dust);
-    for (const s of this.stacks) for (const sleeve of s.sleeves) this.wallPose(s, sleeve);
+    for (const s of this.stacks) { s.pose = undefined; for (const sleeve of s.sleeves) this.wallPose(s, sleeve); }
+    this.aimLamp(this.layout);
   }
 
-  private get pitchY() { return this.style.id === "bar" ? 1.86 : 1.44; }
+  /** Builds the room for a layout. Nothing in it moves, so its places are worked out only once. */
+  private furnish(layout: Layout) {
+    const group = this.style.build(layout, this.renderer);
+    group.updateMatrixWorld(true);
+    group.matrixWorldAutoUpdate = false;
+    return group;
+  }
 
   /** Gives stacks their places, column by column. */
-  private place(stacks: Stack3D[], rows: number): Layout {
-    const columns = Math.ceil(stacks.length / rows);
-    const ledges = Array.from({ length: rows }, (_, r) => ((rows - 1) / 2 - r) * this.pitchY - 0.5);
+  private place(stacks: Stack3D[], rows: number, beside = 0): Layout {
+    const columns = Math.max(this.style.leastColumns, Math.ceil(stacks.length / rows));
+    const ledges = Array.from({ length: rows }, (_, r) => ((rows - 1) / 2 - r) * this.style.pitchY - 0.5);
     stacks.forEach((s, i) => { s.x = Math.floor(i / rows) * PITCH; s.y = ledges[i % rows]; });
-    return { columns, pitch: PITCH, ledges, left: 0, right: Math.max(0, columns - 1) * PITCH, places: stacks.map(({ year, x, y }) => ({ year, x, y })) };
+    const right = Math.max(0, columns - 1) * PITCH, { before, after, below, above } = this.style.around, from = -before, to = right + Math.max(after, beside && beside + after - 0.8), spare = Math.max(0, 10.5 - (to - from)) / 2;
+    return {
+      columns, pitch: PITCH, ledges, left: 0, right, places: stacks.map(({ year, x, y }) => ({ year, x, y })),
+      space: { left: from - spare, right: to + spare, floor: ledges[rows - 1] - below, ceiling: ledges[0] + above },
+    };
   }
 
-  private sign(layout: Layout, isYours: boolean) {
-    const { username } = this.data.owner, years = this.stacks.map((s) => s.year);
-    const span = years.length > 1 ? `${years[0]} to ${years[years.length - 1]}` : years.length ? String(years[0]) : "Waiting for the first record";
-    const name = username === "Sample" ? "Sample" : isYours ? "Your" : `${username}’s`;
-    return ownerSign(this.style, [name, "records", span], layout.right + PITCH * 1.22, 0.1);
-  }
-
-  /** Adds something else to the room. There is one place for it, past the owner's name. */
+  /** Adds something else to the room. There is one place for it, past the newest stack. */
   extend(extension: Extension) {
     this.extension = extension;
     if (!this.roomGroup) return; // start() places it
-    this.placeExtension();
+    this.arrange(); // the room may have to be longer
     this.resize();
   }
   private placeExtension() {
@@ -229,7 +255,7 @@ export class AlbumWall {
     if (!this.extension) return;
     const height = this.layout.ledges.length * PITCH;
     this.extensionRoot = this.extension.build({ height, style: this.style });
-    this.extensionRoot.position.x = this.layout.right + PITCH * 1.85;
+    this.extensionRoot.position.x = this.layout.right + BESIDE;
     this.extensionRoot.visible = this.mode === "wall";
     this.scene.add(this.extensionRoot);
   }
@@ -241,9 +267,10 @@ export class AlbumWall {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    setCloseUp(Math.min(w, h) * this.renderer.getPixelRatio() * 1.1);
     if (first || wasPortrait !== this.camera.aspect < 1) this.arrange();
     const half = this.wallDistance() * TAN * this.camera.aspect;
-    const low = this.layout.left - 0.95 + half, high = this.layout.right + PITCH * 1.85 + (this.mode === "wall" ? this.extension?.width ?? 0 : 0) - half;
+    const low = this.layout.left - 0.95 + half, high = this.layout.right + BESIDE + (this.mode === "wall" ? this.extension?.width ?? 0 : 0) - half;
     const mid = (low + high) / 2;
     this.range = low < high ? [low, high] : [mid, mid];
     this.scrollGoal = clamp(this.scrollGoal, ...this.range);
@@ -388,6 +415,7 @@ export class AlbumWall {
     saved.albums.unshift(album);
     for (const s of stack.sleeves) s.place++;
     stack.sleeves.unshift(sleeve);
+    stack.pose = undefined;
     this.wallPose(stack, sleeve);
     sleeve.root.position.copy(sleeve.goal.position).add(new THREE.Vector3(0, 0.015, 0.07));
     sleeve.root.quaternion.copy(sleeve.goal.quaternion);
@@ -405,6 +433,7 @@ export class AlbumWall {
     const sleeve = stack.sleeves.find((s) => s.album.id === id)!;
     stack.sleeves = stack.sleeves.filter((s) => s !== sleeve);
     stack.sleeves.forEach((s, i) => (s.place = i));
+    stack.pose = undefined;
     for (const s of this.data.stacks) s.albums = s.albums.filter((a) => a.id !== id);
     this.data.stacks = this.data.stacks.filter((s) => s.albums.length);
     sleeve.goal.position.add(new THREE.Vector3(0.1, 0.5, 1.4));
@@ -525,10 +554,10 @@ export class AlbumWall {
   // ---- Each frame -------------------------------------------------------------------------
 
   private wallDistance() {
-    const height = this.layout.ledges.length * this.pitchY + (this.style.id === "bar" ? 0.72 : 0.86) + (this.camera.aspect < 1 ? 0.45 : 0);
+    const height = this.layout.ledges.length * this.style.pitchY + this.style.margin + (this.camera.aspect < 1 ? 0.45 : 0);
     return height / 2 / TAN;
   }
-  private wallDrift() { return (this.style.id === "bar" ? 0.2 : 0) - (this.camera.aspect < 1 ? 0.18 : 0); } // aim a little high, to show the lamps
+  private wallDrift() { return this.style.drift - (this.camera.aspect < 1 ? 0.18 : 0); } // upright screens have controls at the bottom
 
   /** The part of the view a held album may fill, leaving room for its caption. */
   private frameFor() {
@@ -582,28 +611,38 @@ export class AlbumWall {
   }
 
   private placeCamera(dt: number) {
-    const whole = Math.max(this.wallDistance(), ((this.layout.right - this.layout.left) / 2 + PITCH * 1.65) / (TAN * this.camera.aspect));
-    const z = this.held ? this.placeHeld() : THREE.MathUtils.lerp(this.wallDistance(), whole, this.back);
-    const middle = this.layout.right / 2 + PITCH * 0.7;
+    const c = this.camera, { left, right, space } = this.layout, near = this.wallDistance();
+    // Stepping back shows the room from wall to wall. Upright screens fit the records, and the rest is a short walk away.
+    const from = space.left + 0.3, to = c.aspect < 1 ? right + 1.1 : space.right - 0.3;
+    const across = c.aspect < 1 ? Math.min(right - left + 2.2, 8) : Math.min(to - from, 26);
+    const whole = Math.max(near, across / 2 / (TAN * c.aspect), (space.ceiling - space.floor) / 2 / TAN);
+    const z = this.held ? this.placeHeld() : THREE.MathUtils.lerp(near, whole, this.back);
+    // A room too long to see at once can still be walked along from there.
+    const half = whole * TAN * c.aspect, middle = from + half < to - half ? clamp(this.scroll, from + half, to - half) : (from + to) / 2;
     const x = THREE.MathUtils.lerp(this.scroll, middle, this.held ? 0 : this.back);
-    const sway = this.calm.matches || this.mode === "still" ? 0 : this.held ? 0.25 : 1;
-    const c = this.camera, ease = dt ? 1 - Math.exp(-5 * dt) : 1;
-    c.position.lerp(new THREE.Vector3(x + this.look.x * 0.2 * sway, this.wallDrift() + this.look.y * 0.1 * sway, z), ease);
+    const y = THREE.MathUtils.lerp(this.wallDrift(), (space.floor + space.ceiling) / 2, this.held ? 0 : this.back);
+    const sway = this.calm.matches || this.mode === "still" ? 0 : this.held ? 0.25 : 1, ease = dt ? 1 - Math.exp(-5 * dt) : 1;
+    c.position.lerp(this.step.set(x + this.look.x * 0.2 * sway, y + this.look.y * 0.1 * sway, z), ease);
     const turn = this.held ? 0 : clamp((this.scrollGoal - this.scroll) * -0.05, -0.12, 0.12) + this.look.x * 0.03 * sway;
-    c.rotation.set(-this.look.y * 0.018 * sway, THREE.MathUtils.lerp(c.rotation.y, turn, ease), 0);
-
-    this.aimLamp(c);
+    c.rotation.set(-this.look.y * 0.018 * sway - (this.held ? 0 : this.back * 0.03), THREE.MathUtils.lerp(c.rotation.y, turn, ease), 0);
   }
+  private step = new THREE.Vector3();
 
-  /** The lamp that casts shadows follows the viewer, in steps so shadows don't shimmer. */
-  private aimLamp(c: THREE.PerspectiveCamera) {
-    const wide = Math.max(3, c.position.z * TAN * c.aspect) + 1.5, high = Math.max(2.6, c.position.z * TAN + 0.8);
-    const s = this.key.shadow.camera, texel = (wide * 2) / 2048, snapped = Math.round(c.position.x / texel) * texel;
-    s.left = -wide; s.right = wide; s.top = high; s.bottom = -high; s.near = 1; s.far = 26;
+  /** One lamp casts all shadows on the wall. It covers the whole wall at once, so walking along costs nothing. */
+  private aimLamp({ space, ledges }: Layout) {
+    const wide = (space.right - space.left) / 2 + 0.6, low = ledges[ledges.length - 1] - 1.2, high = ledges[0] + 2.4, tall = (high - low) / 2 + 0.6;
+    const { shadow, target, position } = this.key, s = shadow.camera, most = this.renderer.capabilities.maxTextureSize;
+    s.left = -wide; s.right = wide; s.top = tall; s.bottom = -tall; s.near = 1; s.far = 40;
     s.updateProjectionMatrix();
-    this.key.target.position.set(snapped, 0, 0);
-    this.key.position.set(...this.style.key.from).normalize().multiplyScalar(14).add(this.key.target.position);
+    const w = Math.min(4096, most, Math.ceil(wide * 2 * 200)), h = Math.min(2048, most, Math.ceil(tall * 2 * 200));
+    if (shadow.mapSize.x !== w || shadow.mapSize.y !== h) { shadow.mapSize.set(w, h); shadow.map?.dispose(); shadow.map = null; }
+    target.position.set((space.left + space.right) / 2, (low + high) / 2, 0);
+    position.set(...this.style.key.from).normalize().multiplyScalar(18).add(target.position);
+    this.renderer.shadowMap.needsUpdate = true;
   }
+
+  /** The fire never burns the same for long. */
+  private light() { room.uFire.value.x = this.style.id === "cabin" && !this.calm.matches ? flicker(this.time) : 1; }
 
   /** Display mode: walk slowly, and now and then take a record down to look at it. */
   private runTour(dt: number) {
@@ -633,6 +672,9 @@ export class AlbumWall {
 
   private tick = (now: number) => {
     this.frame = requestAnimationFrame(this.tick);
+    const moving = !!this.held || !!this.drag || this.dim < 0.98 || Math.abs(this.scroll - this.scrollGoal) > 0.003 || Math.abs(this.back - +this.steppedBack) > 0.003 || this.restless;
+    // The crate for adding records covers most of the wall, so behind it only what moves is drawn.
+    if (!moving && now - this.stirred > 1000 && document.querySelector("dialog[open]")) { this.lastFrame = now; return; }
     // At rest, half the frames look the same and use half the power.
     const resting = !this.held && now - this.lastTouch > 4000 && Math.abs(this.scroll - this.scrollGoal) < 0.2;
     // A frame's time can be from before the wall was built, and time must not run backwards.
@@ -642,14 +684,14 @@ export class AlbumWall {
     if (resting && gap < 30) return;
     this.lastFrame = now;
     this.advance(Math.min(0.05, gap / 1000));
-    if (!resting) this.watchSpeed(gap);
+    this.watchSpeed(resting ? 0 : gap, moving);
   };
 
-  /** Draws fewer pixels when a computer can't keep up. */
-  private watchSpeed(gap: number) {
-    this.slow = gap > 34 && gap < 400 ? this.slow + 1 : Math.max(0, this.slow - 2);
+  /** Draws fewer pixels when a device can't keep up. It waits for a quiet moment, because the change itself takes a while. */
+  private watchSpeed(gap: number, moving: boolean) {
+    this.slow = gap > 24 && gap < 400 ? this.slow + 1 : Math.max(0, this.slow - 1);
     const ratio = this.renderer.getPixelRatio();
-    if (this.slow > 45 && ratio > 0.8) { this.slow = 0; this.renderer.setPixelRatio(ratio * 0.8); }
+    if (this.slow > 45 && ratio > 0.8 && !moving) { this.slow = 0; this.renderer.setPixelRatio(ratio * 0.8); }
   }
 
   advance(dt: number, draw = true) {
@@ -677,44 +719,43 @@ export class AlbumWall {
     this.look.lerp(this.mode === "wall" ? this.pointer : new THREE.Vector2(Math.sin(this.time * 0.11) * 0.7, 0), 1 - Math.exp(-3 * dt));
 
     this.placeCamera(dt);
+    this.light();
+    let moved = false;
+    const pace = this.calm.matches ? dt * 2.5 : dt;
     this.stacks.forEach((s, i) => {
       const isHeld = this.held?.stack === i;
-      for (const sleeve of s.sleeves) {
-        if (!isHeld) this.wallPose(s, sleeve);
-        sleeve.update(this.calm.matches ? dt * 2.5 : dt, isHeld && this.held!.at === sleeve.place);
+      const pose = isHeld ? "held" : `${s.x} ${s.y} ${s.sleeves.length} ${this.hover === i && !this.held}`;
+      if (pose !== s.pose || isHeld) {
+        for (const sleeve of s.sleeves) { if (!isHeld) this.wallPose(s, sleeve); sleeve.shades = !isHeld; }
+        moved ||= pose !== s.pose;
+        s.pose = pose;
       }
+      for (const sleeve of s.sleeves) if (sleeve.update(pace, isHeld && this.held!.at === sleeve.place) && !isHeld) moved = true;
     });
-    for (const sleeve of this.leaving) sleeve.update(dt, false);
+    for (const sleeve of this.leaving) { sleeve.update(dt, false); moved = true; }
+    this.restless = moved;
+    if (moved) this.renderer.shadowMap.needsUpdate = true;
     this.extension?.update?.(dt);
-    this.moveDust(dt);
+    this.dust.visible = !this.calm.matches && !this.held && this.mode !== "still";
+    this.dust.position.set(this.scroll - 4.5, -2.5, 0.4);
     if (draw) this.renderer.render(this.scene, this.camera);
   }
-
-  private moveDust(dt: number) {
-    this.dust.visible = !this.calm.matches && !this.held && this.mode !== "still";
-    if (!this.dust.visible) return;
-    const p = this.dust.geometry.getAttribute("position") as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) {
-      p.setXYZ(i, (p.getX(i) + dt * (0.0016 + (i % 7) * 0.0003)) % 1, (p.getY(i) + 1 - dt * (0.002 + (i % 5) * 0.0007)) % 1, p.getZ(i));
-    }
-    p.needsUpdate = true;
-    this.dust.scale.set(9, 5, 1.8);
-    this.dust.position.set(this.scroll - 4.5, -2.5, 0.4);
-  }
+  /** Whether a sleeve was moving in the last frame. */
+  private restless = false;
 
   private stir() { this.stirred = performance.now(); }
 
   // ---- Pictures ---------------------------------------------------------------------------
 
   /** Renders the wall as an image of any size, hung again to fit its shape. */
-  async picture(width: number, height: number, options: PictureOptions = {}): Promise<Blob> {
+  async picture(width: number, height: number): Promise<Blob> {
     this.putBack();
     const waited = performance.now();
     const busy = () => this.pendingStyle || this.arriving || this.stacks.some((s) => s.sleeves.some((sleeve) => sleeve.inHand));
     while (busy() && performance.now() - waited < 4000) await new Promise((r) => setTimeout(r, 50));
 
     const visit = this.visit;
-    const plan = frame(width / height, this.stacks.length, { ...options, pitch: PITCH, pitchY: this.pitchY, bar: this.style.id === "bar" });
+    const plan = frame(width / height, this.stacks.length, { pitch: PITCH, pitchY: this.style.pitchY, margin: this.style.margin, drift: this.style.drift, neat: this.style.id === "bar" });
     const shown = this.stacks.slice(-plan.rows * plan.columns);
     // Covers that will be larger than on the wall are printed again, sharper.
     const size = Math.min(1200, Math.ceil(height / plan.height)), sharp = new Map<Sleeve, THREE.Texture>();
@@ -723,7 +764,7 @@ export class AlbumWall {
 
     // From here on nothing waits, so the page never shows the rearranged wall.
     const { renderer, scene, canvas, layout, hover } = this, ratio = renderer.getPixelRatio();
-    const uniforms = Object.values(room).map((u) => [u, typeof u.value === "number" ? u.value : u.value.clone()] as const);
+    const uniforms = Object.values(room).map((u) => [u, !u.value || typeof u.value === "number" || u.value instanceof THREE.Texture ? u.value : u.value.clone()] as const);
     const places = this.stacks.map((s) => [s, s.x, s.y] as const);
     const poses = this.stacks.flatMap((s) => s.sleeves).map((s) => [s.root, s.root.visible, s.root.position.clone(), s.root.quaternion.clone()] as const);
     const away = [this.roomGroup, this.extensionRoot, this.dust].filter((o): o is THREE.Group => !!o && o.visible);
@@ -732,8 +773,7 @@ export class AlbumWall {
       this.hover = -1;
       for (const o of away) o.visible = false;
       for (const [root] of poses) root.visible = false;
-      set = this.style.build((this.layout = this.place(shown, plan.rows)));
-      if (options.sign) set.add(this.sign(this.layout, false));
+      set = this.furnish((this.layout = this.place(shown, plan.rows)));
       scene.add(set);
       room.uDim.value = 1;
       for (const s of shown) for (const sleeve of s.sleeves) {
@@ -741,11 +781,12 @@ export class AlbumWall {
         sleeve.root.position.copy(sleeve.goal.position);
         sleeve.root.quaternion.copy(sleeve.goal.quaternion);
         sleeve.root.visible = true;
+        sleeve.root.matrixWorldAutoUpdate = true; // even if it was at rest
       }
       for (const [sleeve, map] of sharp) sharp.set(sleeve, sleeve.swapFront(map)!);
       const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.1, 80);
       camera.position.set((this.layout.left + this.layout.right) / 2 + plan.x, plan.y, plan.height / 2 / TAN);
-      this.aimLamp(camera);
+      this.aimLamp(this.layout);
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);
       renderer.render(scene, camera);
@@ -754,10 +795,11 @@ export class AlbumWall {
       for (const [sleeve, map] of sharp) sleeve.swapFront(map)?.dispose();
       for (const [u, value] of uniforms) (u as { value: unknown }).value = value;
       for (const [s, x, y] of places) { s.x = x; s.y = y; }
-      for (const [root, visible, position, quaternion] of poses) { root.visible = visible; root.position.copy(position); root.quaternion.copy(quaternion); }
+      for (const [root, visible, position, quaternion] of poses) { root.visible = visible; root.position.copy(position); root.quaternion.copy(quaternion); root.matrixWorldAutoUpdate = true; }
       if (set) { scene.remove(set); disposeRoom(set); }
       for (const o of away) o.visible = true;
       this.layout = layout;
+      this.aimLamp(layout);
       this.hover = hover;
       renderer.setPixelRatio(ratio);
       this.resize();

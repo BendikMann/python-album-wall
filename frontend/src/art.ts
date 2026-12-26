@@ -26,7 +26,8 @@ export async function printPart(album: Album, part: Part, size: number, disc = 0
 function loadPicture(picture: Picture, size: number): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const image = new Image();
-    image.onload = () => resolve(image);
+    // Decoded beforehand, so that painting it doesn't hold up the page.
+    image.onload = () => image.decode().catch(() => {}).then(() => resolve(image));
     image.onerror = () => resolve(null);
     image.src = size > 640 ? picture.large : picture.small;
   });

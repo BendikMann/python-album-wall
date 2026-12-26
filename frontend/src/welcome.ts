@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import type { AlbumWall, Extension } from "./wall";
 
-/** From where extensions begin back to the end of the ledges. The owner's name would be in between. */
-const LEDGE = -1.85;
+/** From where extensions begin back to the end of the ledges. */
+const LEDGE = -0.32;
 
 /**
  * Keeps the home page's note in its place on the wall. It stays ordinary HTML, so its links and text work everywhere.

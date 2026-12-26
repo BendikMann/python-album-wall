@@ -3,6 +3,7 @@ import { printPart, type Part } from "./art";
 import type { Album } from "./data";
 import { lit } from "./light";
 import { blend, clamp, hash, rng } from "./noise";
+import { white } from "./surfaces";
 
 /** One album as an object: cover, fold, paper sleeves and records. Sizes are in sleeves (1 = 12 inches). */
 
@@ -15,7 +16,13 @@ const boxGroups = (g: THREE.BoxGeometry) => {
   g.addGroup(30, 6, 2);
   return g;
 };
-const closedShape = boxGroups(new THREE.BoxGeometry(1, 1, T * 2));
+/** On the wall a sleeve is a single piece, and its cover folds round the edges as print does. */
+const closedShape = (() => {
+  const g = new THREE.BoxGeometry(1, 1, T * 2), at = g.getAttribute("position"), uv = g.getAttribute("uv");
+  g.clearGroups();
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, clamp(at.getX(i) + 0.5, 0.004, 0.996), clamp(at.getY(i) + 0.5, 0.004, 0.996));
+  return g;
+})();
 const halfShape = boxGroups(new THREE.BoxGeometry(1, 1, T));
 const paperShape = boxGroups(new THREE.BoxGeometry(0.965, 0.965, T * 0.6));
 const vinylShape = new THREE.CylinderGeometry(0.476, 0.476, T * 0.32, 96, 1).rotateX(Math.PI / 2);
@@ -25,8 +32,22 @@ const holeShape = new THREE.CircleGeometry(0.012, 16);
 
 const damp = (from: number, to: number, speed: number, dt: number) => THREE.MathUtils.damp(from, to, speed, dt);
 
-let maxAnisotropy = 4;
-export const setAnisotropy = (n: number) => (maxAnisotropy = Math.min(8, n));
+let renderer: THREE.WebGLRenderer | undefined, maxAnisotropy = 4;
+export function printFor(r: THREE.WebGLRenderer) {
+  renderer = r;
+  maxAnisotropy = Math.min(8, r.capabilities.getMaxAnisotropy());
+}
+/** How large the parts of a held album are printed. Larger than the screen can show would only take time. */
+let closeUp = 1200;
+export const setCloseUp = (pixels: number) => (closeUp = Math.round(clamp(pixels, 720, 1200)));
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Sends a texture to the graphics card now, rather than in the middle of the first picture that shows it. */
+export async function upload(texture: THREE.Texture) {
+  await pause(16);
+  renderer?.initTexture(texture);
+  return texture;
+}
 
 export function asTexture(canvas: HTMLCanvasElement) {
   const texture = new THREE.CanvasTexture(canvas);
@@ -66,6 +87,18 @@ function sheen() {
   return (sheenMap = asTexture(canvas));
 }
 
+const plain = (color: string, roughness: number) => lit(new THREE.MeshStandardMaterial({ map: white(), color, roughness }), "sleeve");
+const plastic = (color: string) =>
+  lit(new THREE.MeshStandardMaterial({ map: white(), color, roughness: 0.95, envMapIntensity: 0.15, bumpMap: grooves(), bumpScale: 0.3 }), "sleeve");
+const shining = () => new THREE.MeshBasicMaterial({ map: sheen(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+
+/** One of each thing that a held album is made of, so that everything is ready before the first one is taken down. */
+export function rehearsal() {
+  const group = new THREE.Group();
+  for (const [shape, material] of [[labelShape, plain("#fff", 0.6)], [vinylShape, plastic("#151313")], [shineShape, shining()]] as const) group.add(new THREE.Mesh(shape, material));
+  return { group, textures: [grooves(), sheen(), white()] };
+}
+
 interface Record3D { root: THREE.Group; paper: THREE.Mesh; vinyl: THREE.Group; shine: THREE.Group; index: number }
 
 export class Sleeve {
@@ -90,10 +123,10 @@ export class Sleeve {
   constructor(public album: Album, public place: number) {
     this.jitter = rng(hash(album.title + album.id))() * 2 - 1;
     const ground = album.palette.background;
-    this.edge = lit(new THREE.MeshStandardMaterial({ color: blend(ground, "#d8c7a4", 0.45), roughness: 0.9 }));
-    this.front = lit(new THREE.MeshStandardMaterial({ color: ground, roughness: 0.5 + Math.abs(this.jitter) * 0.25 }));
+    this.edge = plain(blend(ground, "#d8c7a4", 0.45), 0.9);
+    this.front = plain(ground, 0.5 + Math.abs(this.jitter) * 0.25);
     this.back = this.edge;
-    this.closed = new THREE.Mesh(closedShape, [this.edge, this.front, this.back]);
+    this.closed = new THREE.Mesh(closedShape, this.front);
     this.closed.castShadow = this.closed.receiveShadow = true;
     this.root.add(this.closed);
     this.root.userData.sleeve = this;
@@ -101,12 +134,13 @@ export class Sleeve {
 
   /** Paints the front at the size the wall needs. */
   async printFront(size: number) {
-    const canvas = await this.print(size);
-    this.front.map?.dispose();
-    this.front.map = asTexture(canvas);
-    this.front.color.set("#ffffff");
-    this.front.needsUpdate = true;
+    this.wear(await upload(asTexture(await this.print(size))));
     this.ready = true;
+  }
+  private wear(map: THREE.Texture) {
+    if (this.front.map !== white()) this.front.map?.dispose();
+    this.front.map = map;
+    this.front.color.set("#ffffff");
   }
 
   print(size: number) { return printPart(this.album, "front", size); }
@@ -124,11 +158,10 @@ export class Sleeve {
   pickUp() {
     if (this.detail) return;
     const { album } = this;
-    const blank = (color: string, roughness = 0.62) => lit(new THREE.MeshStandardMaterial({ color, roughness }));
+    const blank = (color: string, roughness = 0.62) => plain(color, roughness);
     this.back = blank(album.palette.background);
     const half = (outer: THREE.Material, inner: THREE.Material, isFront: boolean) => {
       const mesh = new THREE.Mesh(halfShape, isFront ? [this.edge, outer, inner] : [this.edge, inner, outer]);
-      mesh.castShadow = mesh.receiveShadow = true;
       return mesh;
     };
     const left = album.gatefold ? blank(album.palette.accent) : this.edge;
@@ -148,11 +181,7 @@ export class Sleeve {
       const paper = new THREE.Mesh(paperShape, [this.edge, print, print]);
       const color = album.paint?.vinyl ?? "#151313";
       const vinyl = new THREE.Group();
-      const plastic = lit(new THREE.MeshPhysicalMaterial({
-        color, roughness: 0.38, bumpMap: grooves(), bumpScale: 1.4, clearcoat: 0.5, clearcoatRoughness: 0.3,
-      }));
-      const body = new THREE.Mesh(vinylShape, plastic);
-      body.castShadow = true;
+      const body = new THREE.Mesh(vinylShape, plastic(color));
       vinyl.add(body);
       const label = blank(album.palette.accent, 0.8);
       for (const s of [1, -1]) {
@@ -166,9 +195,7 @@ export class Sleeve {
       // Light catches the grooves in two fans that stay put while the record turns.
       const shine = new THREE.Group();
       for (const s of [1, -1]) {
-        const fan = new THREE.Mesh(shineShape, new THREE.MeshBasicMaterial({
-          map: sheen(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        }));
+        const fan = new THREE.Mesh(shineShape, shining());
         fan.position.z = s * T * 0.18;
         if (s < 0) fan.rotation.y = Math.PI;
         shine.add(fan);
@@ -182,29 +209,27 @@ export class Sleeve {
     this.root.add(behind, hinge);
     const detail = (this.detail = { hinge, records });
 
-    const print = async (material: THREE.MeshStandardMaterial, part: Part, size: number, disc = 0) => {
-      const canvas = await printPart(album, part, size, disc);
+    const print = async (part: Part, size: number, use: (map: THREE.Texture) => void, disc = 0) => {
       if (this.detail !== detail) return;
-      material.map = asTexture(canvas);
-      material.color.set("#ffffff");
-      material.needsUpdate = true;
-      // Leave a frame between parts, so picking up stays smooth.
-      await new Promise((r) => setTimeout(r, 30));
+      const map = await upload(asTexture(await printPart(album, part, size, disc)));
+      if (this.detail !== detail) return map.dispose();
+      use(map);
+      // Leave some time between parts, so that a turn or a fold stays smooth.
+      await pause(60);
     };
+    const on = (material: THREE.MeshStandardMaterial) => (map: THREE.Texture) => { material.map = map; material.color.set("#ffffff"); };
     this.made = (async () => {
-      await print(this.back, "back", 1024);
+      await pause(420); // while it is on its way to the viewer
+      await print("back", closeUp, on(this.back));
+      await print("front", closeUp, (map) => this.wear(map));
       if (album.gatefold) {
-        await print(left as THREE.MeshStandardMaterial, "inside_left", 1024);
-        await print(right as THREE.MeshStandardMaterial, "inside_right", 1024);
+        await print("inside_left", closeUp, on(left));
+        await print("inside_right", closeUp, on(right));
       }
       for (const r of records) {
-        await print(r.print, "sleeve", 1024, r.index);
-        await print(r.label, "label", 512, r.index);
+        await print("sleeve", closeUp, on(r.print), r.index);
+        await print("label", 400, on(r.label), r.index);
       }
-      const canvas = await printPart(album, "front", 1200);
-      if (this.detail !== detail) return;
-      this.front.map?.dispose();
-      this.front.map = asTexture(canvas);
     })();
   }
 
@@ -224,7 +249,7 @@ export class Sleeve {
         child.traverse((o) => {
           if (!(o instanceof THREE.Mesh)) return;
           for (const m of [o.material].flat() as THREE.MeshStandardMaterial[])
-            if (m !== this.edge && m !== this.front) { if (m.map !== sheenMap) m.map?.dispose(); m.dispose(); }
+            if (m !== this.edge && m !== this.front) { if (m.map !== sheenMap && m.map !== white()) m.map?.dispose(); m.dispose(); }
         });
       }
     this.closed.visible = true;
@@ -232,7 +257,7 @@ export class Sleeve {
 
   dispose() {
     this.discard();
-    this.front.map?.dispose();
+    if (this.front.map !== white()) this.front.map?.dispose();
     this.front.dispose();
     this.edge.dispose();
     this.root.removeFromParent();
@@ -246,14 +271,26 @@ export class Sleeve {
     return { center: (left + right) / 2, width: right - left };
   }
 
-  update(dt: number, held: boolean) {
-    const k = this.speed;
+  /** Whether it casts a shadow on the wall. In someone's hands it doesn't. */
+  set shades(on: boolean) { this.closed.castShadow = on; }
+
+  /** Moves along for one frame. Says whether anything changed, because most sleeves only hang there. */
+  update(dt: number, held: boolean): boolean {
+    const k = this.speed, { root, goal } = this;
+    if (!this.detail) {
+      if (root.position.distanceToSquared(goal.position) < 1e-8 && Math.abs(root.quaternion.dot(goal.quaternion)) > 1 - 1e-8) {
+        if (root.matrixWorldAutoUpdate) root.updateMatrixWorld(true);
+        root.matrixWorldAutoUpdate = false;
+        return false;
+      }
+    }
+    root.matrixWorldAutoUpdate = true;
     this.root.position.lerp(this.goal.position, 1 - Math.exp(-k * dt));
     this.root.quaternion.slerp(this.goal.quaternion, 1 - Math.exp(-(k + 1) * dt));
     this.fold = damp(this.fold, this.open ? 1 : 0, 4.2, dt);
     this.pull = damp(this.pull, this.pulled ? 1 : 0, 3.6, dt);
     const { detail } = this;
-    if (!detail) return;
+    if (!detail) return true;
     detail.hinge.rotation.y = -this.fold * (Math.PI - 0.1);
     this.spin += dt * this.pull * 0.9;
     for (const r of detail.records) {
@@ -266,5 +303,6 @@ export class Sleeve {
       this.fold = this.pull = 0;
       this.discard();
     }
+    return true;
   }
 }

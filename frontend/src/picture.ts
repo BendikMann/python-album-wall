@@ -1,29 +1,26 @@
 /** How the wall is framed in a picture, such as a wallpaper or a link preview. */
 
-export interface PictureOptions {
-  /** Whether the owner's name is in the picture. */
-  sign?: boolean;
-}
-interface Room { pitch: number; pitchY: number; bar: boolean }
+/** Distances between stacks, and the room around the outer ones. */
+interface Room { pitch: number; pitchY: number; margin: number; drift: number; neat: boolean }
 /** Sizes are in sleeves. x and y move the view away from the middle of the stacks. */
 export interface Frame { rows: number; columns: number; height: number; x: number; y: number }
 
 /** Chooses how many rows and columns to hang: as many years as stay easy to recognize, as large as they fit. */
-export function frame(aspect: number, stacks: number, { sign, pitch, pitchY, bar }: PictureOptions & Room): Frame {
+export function frame(aspect: number, stacks: number, { pitch, pitchY, margin, drift, neat }: Room): Frame {
   const portrait = aspect < 1;
-  const most = bar ? 4 : portrait ? 5 : 4;
-  const widest = sign ? 10.5 : portrait ? Math.max(3.7, aspect * 5.5) : 13;
+  const most = neat ? 4 : portrait ? 5 : 4;
+  const widest = portrait ? Math.max(3.7, aspect * 5.5) : 13;
   // Phones show the time at the top.
   const clear = portrait ? 0.17 : 0;
-  const margins = 1.7 + (sign ? pitch * 1.22 : 0);
+  const margins = 1.7;
   let best: (Frame & { shown: number }) | undefined;
   for (let rows = 1; rows <= Math.min(most, Math.max(1, stacks)); rows++) {
     const columns = Math.min(Math.max(1, Math.ceil(stacks / rows)), Math.max(1, Math.floor((widest - margins) / pitch) + 1));
-    const height = Math.max((rows * pitchY + (bar ? 0.72 : 0.86)) / (1 - clear), ((columns - 1) * pitch + margins) / aspect);
+    const height = Math.max((rows * pitchY + margin) / (1 - clear), ((columns - 1) * pitch + margins) / aspect);
     if (rows > 1 && height * aspect > widest * 1.02) continue;
     const shown = Math.min(stacks, rows * columns);
     if (!best || shown > best.shown || (shown === best.shown && height < best.height))
-      best = { rows, columns, height, shown, x: sign ? pitch * 0.61 : 0, y: (bar ? 0.2 : 0) + (height * clear) / 2 };
+      best = { rows, columns, height, shown, x: 0, y: drift + (height * clear) / 2 };
   }
   return best!;
 }
