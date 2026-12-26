@@ -31,6 +31,8 @@ export interface Album {
   year: number;
   released: string;
   added_at: string;
+  /** Only on your own wall, while the album can still be taken back. */
+  undo_until?: string | null;
   gatefold: boolean;
   discs: Disc[];
   /** A picture that is null is painted in the browser instead, to match the rest. */
