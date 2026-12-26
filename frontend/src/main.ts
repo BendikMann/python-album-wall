@@ -13,7 +13,7 @@ page.dataset.mode = "wall";
 host.insertAdjacentHTML("beforeend", markup);
 
 /** Addresses the server gives the page. Without them, the sample collection is shown. */
-const { src, crate, add, picture } = host.dataset;
+const { src, crate, add, picture, me, account, join } = host.dataset;
 /** On a TV page the wall is always on display, and a stray click doesn't end it. */
 const alwaysOn = "tv" in host.dataset;
 if (alwaysOn) page.dataset.tv = "";
@@ -74,6 +74,12 @@ async function start() {
     });
     $("add").hidden = !(crate || add) || !data.owner.is_you;
     picker.hidden = !!src && !data.owner.is_you;
+    page.classList.toggle("visiting", !data.owner.is_you);
+    // The way out: to your account from your own wall, and from anyone else's to yours.
+    const door = $<HTMLAnchorElement>("door");
+    door.hidden = !src;
+    door.href = (data.owner.is_you ? account : me || join) ?? "/";
+    door.textContent = data.owner.is_you ? "Account" : me ? "Your wall" : "Make your own";
   }
 
   // The room is part of the owner's wall, so visitors see it as it was left.
@@ -201,7 +207,10 @@ async function start() {
   const wake = () => {
     page.classList.remove("quiet");
     clearTimeout(quiet);
-    quiet = window.setTimeout(() => page.classList.add("quiet"), 5000);
+    quiet = window.setTimeout(() => {
+      // A new owner has nothing to look at yet but the way to begin.
+      if (data.stacks.length || !data.owner.is_you) page.classList.add("quiet");
+    }, 5000);
   };
   for (const event of ["pointermove", "pointerdown", "keydown", "focusin"]) addEventListener(event, wake);
   wake();

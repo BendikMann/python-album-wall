@@ -1,6 +1,7 @@
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.http import HttpResponse
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect
 from django.utils.cache import patch_cache_control
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
@@ -37,6 +38,12 @@ def get_wall_owner(username):
     # Usernames with "@" are emails from older accounts, which have no public wall
     # until their owner picks a username.
     return get_object_or_404(User.objects.exclude(username__contains="@"), username=username)
+
+
+@login_required
+def my_wall(request):
+    """Where people arrive when they log in."""
+    return redirect("user-view", request.user.username)
 
 
 # The wall saves its setting with a script, which reads the token from the cookie.

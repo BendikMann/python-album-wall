@@ -22,7 +22,7 @@
 </head>
 <body>
 {# The page is built by frontend/src/main.ts. The list is for browsers without scripts. #}
-<main id="wall" data-src="{% url "wall-api" wall_owner.username %}" data-crate="{% static "crate/crate.js" %}" data-add="{% url "album-search" %}"{% if tv %} data-tv{% endif %}>
+<main id="wall" data-src="{% url "wall-api" wall_owner.username %}" data-crate="{% static "crate/crate.js" %}" data-add="{% url "album-search" %}" data-account="{% url "profile" %}" data-join="{% url "signup" %}"{% if user.is_authenticated %} data-me="{% url "user-view" user.username %}"{% endif %}{% if tv %} data-tv{% endif %}>
   <p id="notice" role="status">Hanging the records</p>
   <noscript>
     <h1>{{ wall_owner.username }}’s records</h1>

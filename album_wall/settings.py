@@ -120,6 +120,7 @@ AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
 ]
 
+LOGIN_REDIRECT_URL = 'my-wall'
 LOGOUT_REDIRECT_URL = 'home'
 
 MIDDLEWARE = [
