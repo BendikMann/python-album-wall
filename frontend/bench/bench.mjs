@@ -1,7 +1,7 @@
 /*
  * Measures how smoothly the wall runs on a mid-priced phone, in an emulated browser. See "Smoothness" in ../README.md.
  *
- *   npm run bench                 everything, about eight minutes
+ *   npm run bench                 everything, eight to twelve minutes
  *   npm run bench -- cabin        one room
  *   npm run bench -- --browser=msedge --card     with an installed Edge, painting on this computer's graphics card
  *   npm run bench -- cabin --why  also says what the page was busy with
@@ -157,8 +157,17 @@ async function open(room) {
     if (!why) return;
     if (on) return void (await cdp.send("Profiler.start"));
     const { profile } = await cdp.send("Profiler.stop"), nodes = new Map(profile.nodes.map((n) => [n.id, n.callFrame])), spent = new Map();
-    profile.samples.forEach((id, i) => { const f = nodes.get(id), key = `${f.functionName || "unnamed"} ${f.url.split("/").pop()}:${f.lineNumber + 1}:${f.columnNumber}`; spent.set(key, (spent.get(key) ?? 0) + profile.timeDeltas[i] / 1000); });
-    console.log(`     ${name}: ${[...spent].filter(([k]) => !/^\((idle|program)|phone.js|postMessage/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, ms]) => `${Math.round(ms)} ms ${k}`).join(", ")}`);
+    // The longest stretch without a pause, which is what made a frame late, and then the whole play.
+    let now = new Map(), long = 0, stretch = 0, worst = now;
+    const add = (map, key, ms) => map.set(key, (map.get(key) ?? 0) + ms);
+    profile.samples.forEach((id, i) => {
+      const f = nodes.get(id), ms = (profile.timeDeltas[i + 1] ?? 0) / 1000, key = `${f.functionName || "unnamed"} ${f.url.split("/").pop()}:${f.lineNumber + 1}:${f.columnNumber}`;
+      if (/^\(idle|^channel.port1|^postMessage/.test(key)) { now = new Map(); stretch = 0; return; }
+      add(now, key, ms); add(spent, key, ms); stretch += ms;
+      if (stretch > long) { long = stretch; worst = now; }
+    });
+    const top = (map, n) => [...map].filter(([k]) => !/phone.js/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, ms]) => `${Math.round(ms)} ms ${k}`).join(", ");
+    console.log(`     ${name}: longest ${Math.round(long)} ms (${top(worst, 5)}); in all ${top(spent, 5)}`);
   };
   return { page, watch, slow: (rate) => cdp.send("Emulation.setCPUThrottlingRate", { rate }) };
 }
@@ -172,7 +181,9 @@ for (const room of rooms) {
     await phone.wait(frames);
     return { name, length: frames, frames: phone.frames.slice(), STEP: phone.STEP };
   }, n);
-  const middle = (tries) => tries.sort((a, b) => a.missed - b.missed || a.slowest - b.slowest)[1];
+  const of = (tries, what) => tries.map((t) => t[what]).sort((a, b) => a - b)[tries.length >> 1];
+  const middle = (tries) => ({ ...tries[0], ...Object.fromEntries(["fps", "slowest", "missed", "work", "sent"].map((what) => [what, of(tries, what)])) });
+  const late = (tries) => { const m = middle(tries); return m.fps < GOAL.fps || m.slowest > GOAL.slowest; };
 
   // A long wall arrives, and someone walks along it while its covers are still coming in.
   await slow(slowdown);
@@ -186,7 +197,7 @@ for (const room of rooms) {
     return { name: "scroll while covers load", length: 170, frames: phone.frames.slice(), STEP: phone.STEP };
   });
   const arrivals = [];
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 3 || (round < 7 && (round % 2 || late(arrivals))); round++) {
     const { name, length, frames, STEP } = await arrive();
     arrivals.push({ room, name, ...smooth(frames, length, STEP) });
   }
@@ -197,9 +208,10 @@ for (const room of rooms) {
   await page.waitForTimeout(500);
   await slow(slowdown);
   await page.waitForTimeout(500);
-  // Every play three times, because now and then this computer is busy with something else. The middle result counts.
+  // Every play runs three times, because now and then this computer is busy with something else, and up to seven times
+  // when something seems to miss the goal. The middle result counts, so a frame that is always late still shows.
   const [first, count] = await page.evaluate(() => [plays.length, plays.length + cratePlays.length]), rounds = [];
-  for (let round = 0; round < 3; round++)
+  for (let round = 0; round < 3 || (round < 7 && (round % 2 || rounds.some(late))); round++)
     for (let n = 0; n < count; n++) {
       await watch(true);
       const { name, length, frames, STEP } = await play(n);

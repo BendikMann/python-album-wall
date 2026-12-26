@@ -51,8 +51,8 @@ is off. Every display looks for new favorites every 5 minutes. A still view stop
 **Smoothness.** The goal is 60 frames a second on a mid-priced phone, whatever someone does. `npm run bench` checks it:
 
 ```
-npm run bench                                 # every room, about eight minutes
-npm run bench -- cabin                        # one room, about two and a half
+npm run bench                                 # every room, eight to twelve minutes
+npm run bench -- cabin                        # one room, three to four
 npm run bench -- cabin --why                  # also says what the page was busy with
 npm run bench -- --browser=msedge --card      # paints on this computer's graphics card
 npm run bench -- --json=results.json
@@ -75,7 +75,8 @@ The phone is a Samsung Galaxy A54:
 What the columns mean:
 
 - `fps`, `slowest`, `missed`: how often a new frame was ready in time, with the page's own work slowed down. The goal is
-  57 or more, and no frame later than 34 ms. Everything runs three times and the middle result counts.
+  57 or more, and no frame later than 34 ms. Everything runs three times, or up to
+  seven if something misses, and the middle result counts.
 - `paint`, `most`: how long the phone's graphics would take for a frame, in ms. A browser can't slow graphics down, so a few
   frames are painted here, timed, and scaled by how fast this computer paints a test surface. The goal is under 16.7.
 - `send`: ms to send the largest picture of the play to the graphics.

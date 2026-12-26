@@ -95,6 +95,8 @@ export class AlbumWall {
   constructor(private canvas: HTMLCanvasElement, private data: Wall, private on: WallEvents) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    // Asking whether a shader is all right makes the page wait until it is ready.
+    this.renderer.debug.checkShaderErrors = false;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // Records hang still most of the time, so their shadows are only drawn again when one moves.
@@ -150,6 +152,7 @@ export class AlbumWall {
   private async rehearse() {
     const { group, textures } = rehearsal();
     await this.renderer.compileAsync(group, this.camera, this.scene).catch(() => {});
+    for (const program of this.renderer.info.programs ?? []) { await new Promise((r) => setTimeout(r)); program.getUniforms(); program.getAttributes(); }
     for (const texture of textures) { await new Promise((r) => setTimeout(r, 30)); this.renderer.initTexture(texture); }
   }
 
