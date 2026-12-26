@@ -150,10 +150,11 @@ def _preview(wall, first):
 def _why_similar(match):
     if match.albums:
         ours, theirs = match.albums[0]
-        more = len(match.albums) - 1
+        titles = [pick.title for pick, _ in match.albums]
+        if len(titles) > 1:
+            more = [f"{len(titles) - 2} more"] if len(titles) > 2 else []
+            return f"Both have {_join([', '.join(titles[:2]), *more] if more else titles)}"
         title = ours.title
-        if more:
-            return f"Both have {title} and {more} more of the same {'album' if more == 1 else 'albums'}"
         if ours.current and theirs.current:
             return f"Both picked {title} for {ours.year}"
         return f"Both have {title}"

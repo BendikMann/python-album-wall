@@ -34,6 +34,8 @@ How walls work:
 
 The 3D wall is in `frontend/`, and its README explains it. After changing it, run `npm run build` there and commit the result in `chronology/static/wall/`.
 
+Finding similar and opposite walls is the `discovery` app, described in `documentation/discovery.md`. `python manage.py sample_walls` runs the site with made-up people, on its own database.
+
 Production settings come from environment variables or `.env` (see `.env.example`):
 
 - `SITE_DOMAIN` is the public address. It turns debug off and sets the allowed hosts, trusted origins and HTTPS proxy settings below.

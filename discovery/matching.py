@@ -113,6 +113,7 @@ class Neighborhood:
     def __init__(self, walls):
         self.walls = {wall.owner: wall for wall in walls if wall.picks}
         self.having = Counter()
+        self._wall_lengths = {}
         for wall in self.walls.values():
             for features in (wall.groups, wall.artists, wall.terms):
                 self.having.update(features.keys())
@@ -156,7 +157,7 @@ class Neighborhood:
         }
         by_artist = _share(sum(artists.values()), 2 + size)
 
-        likeness = self._likeness(wall.terms, other.terms)
+        likeness = self._likeness(wall.terms, other.terms, self._wall_length(wall), self._wall_length(other))
         by_genre = likeness * _share(min(wall.albums_with_genres, other.albums_with_genres), 1.5)
 
         names = {artist: name for pick in wall.picks for artist, name in pick.artists}
@@ -181,16 +182,21 @@ class Neighborhood:
     def _albums_by(wall, artist):
         return {pick.group for pick in wall.picks if any(artist == other for other, _ in pick.artists)}
 
-    def _likeness(self, ours, theirs):
+    def _likeness(self, ours, theirs, our_length, their_length):
         """0 when no genres are related, and 1 when they are the same."""
         def strength(terms, term):
             return terms[term] * self._rarity(term)
 
         both = sum(strength(ours, term) * strength(theirs, term) for term in ours.keys() & theirs.keys())
-        if not both:
-            return 0
-        return both / sqrt(sum(strength(ours, term) ** 2 for term in ours)
-                           * sum(strength(theirs, term) ** 2 for term in theirs))
+        return both / (our_length * their_length) if both else 0
+
+    def _wall_length(self, wall):
+        if wall.owner not in self._wall_lengths:
+            self._wall_lengths[wall.owner] = self._length(wall.terms)
+        return self._wall_lengths[wall.owner]
+
+    def _length(self, terms):
+        return sqrt(sum((terms[term] * self._rarity(term)) ** 2 for term in terms))
 
     @staticmethod
     def _distance(wall, match):
@@ -203,15 +209,15 @@ class Neighborhood:
         pairs = [
             (wall.current[year], other.current[year]) for year in wall.current.keys() & other.current.keys()
         ]
-        return min(
-            pairs,
-            key=lambda pair: (
-                not (pair[0].genres and pair[1].genres),
-                self._likeness(_terms(pair[0].genres), _terms(pair[1].genres)),
+
+        def order(pair):
+            ours, theirs = (_terms(pick.genres) for pick in pair)
+            return (
+                not (ours and theirs),
+                self._likeness(ours, theirs, self._length(ours), self._length(theirs)),
                 -pair[0].year,
-            ),
-            default=None,
-        )
+            )
+        return min(pairs, key=order, default=None)
 
 
 def _share(amount, half):

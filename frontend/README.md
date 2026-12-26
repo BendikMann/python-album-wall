@@ -25,6 +25,7 @@ commit them after every change here.
 | `sleeve.ts` | One album: cover, gatefold, paper sleeves and records |
 | `rooms.ts` | The settings: cabin, loft and late bar |
 | `light.ts` | How light falls in each setting |
+| `postcards.ts` | The postcards from other walls |
 | `art.ts`, `designs.ts` | Painted covers, used when a picture is missing and for the samples |
 
 **To add a setting,** write another `RoomStyle` in `rooms.ts` and put it in `styles`. It says how many

@@ -2,6 +2,7 @@ import "./ui.css";
 import { loadWall, saveSetting, type Album, type Wall } from "./data";
 import { loadFonts } from "./fonts";
 import { markup } from "./page";
+import { Postcards } from "./postcards";
 import { styles } from "./rooms";
 import { AlbumWall, type Held, type Mode } from "./wall";
 
@@ -196,6 +197,7 @@ async function start() {
     history.replaceState({ username: data.owner.username }, "");
     addEventListener("popstate", (e) => { if (e.state?.username && e.state.username !== wall.contents.owner.username) visit(e.state.username, false).catch(() => location.reload()); });
   }
+  if (src) wall.extend(new Postcards(wall, visit));
   Object.assign(window, { albumWall: wall, visitWall: visit });
   await hung;
   page.classList.add("hung");
