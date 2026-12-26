@@ -27,9 +27,18 @@ export interface WallEvents {
 }
 interface Stack3D { id: string; year: number; sleeves: Sleeve[]; x: number; y: number; /** What its sleeves were last arranged for. */ pose?: string }
 
+/** A furnished room, what it was built for, and how it is lit. */
+interface Room { plan: string; group: THREE.Group; lights: [{ value: unknown }, unknown][]; ready?: Promise<unknown> }
+
 /** Where something else may begin, past the newest stack. */
 const BESIDE = 1.1;
 const PITCH = 1.42, FOV = 34, TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
+
+/** How the room is lit now, in values that later changes don't touch. */
+const lighting = (): Room["lights"] => Object.values(room as Record<string, { value: unknown }>).map((u) => {
+  const v = u.value as { clone?(): unknown } | number | null;
+  return [u, v && typeof v === "object" && v.clone && !(v instanceof THREE.Texture) ? v.clone() : v];
+});
 
 export class AlbumWall {
   stacks: Stack3D[] = [];
@@ -48,6 +57,11 @@ export class AlbumWall {
   private visit = 0;
   private arriving: (() => void) | null = null;
   private roomGroup?: THREE.Group;
+  /** Every style's room for the present wall, so that changing between them takes no work. */
+  private rooms = new Map<string, Room>();
+  private mirrors = new Map<string, THREE.Texture>();
+  private preparing = 0;
+  private hanging = false;
   private dust: THREE.Points;
   private scroll = 0;
   private scrollGoal = 0;
@@ -156,6 +170,7 @@ export class AlbumWall {
 
   private async hang() {
     const visit = ++this.visit;
+    this.hanging = true;
     // Open on the newest stacks, with room to walk on to the owner's name.
     const half = this.wallDistance() * TAN * this.camera.aspect;
     this.scroll = this.scrollGoal = this.welcoming ? this.range[1] : clamp(this.layout.right + 0.8 - Math.max(0.8, half), ...this.range);
@@ -172,6 +187,7 @@ export class AlbumWall {
       this.stir();
       await new Promise((r) => setTimeout(r));
     }
+    this.hanging = false;
   }
 
   get styleId() { return (this.pendingStyle ?? this.style).id; }
@@ -197,20 +213,19 @@ export class AlbumWall {
   }
 
   private arrange() {
-    const portrait = this.camera.aspect < 1;
-    const usual = portrait ? this.style.portraitRows : this.style.landscapeRows, n = this.stacks.length;
-    // A very long wall gets one more ledge, so that it still fits a room.
-    const rows = Math.min(n > usual * 12 + 4 ? usual + 1 : usual, Math.max(this.style.leastRows, n));
-    this.layout = this.place(this.stacks, rows);
+    this.layout = this.place(this.stacks, undefined, 0); // what is beside the records is sized by where they hang
     this.placeExtension();
-    if (this.roomGroup) { this.scene.remove(this.roomGroup); disposeRoom(this.roomGroup); }
-    this.layout = this.place(this.stacks, rows, this.extension ? BESIDE + this.extension.width : 0);
-    this.roomGroup = this.furnish(this.layout);
-    this.scene.add(this.roomGroup);
-    this.renderer.compileAsync(this.roomGroup, this.camera, this.scene).catch(() => {});
+    this.layout = this.place(this.stacks);
+    // Rooms that were built for other records, or for a screen of another shape, are no longer of use.
+    const old = [...this.rooms].filter(([id, room]) => room.plan !== JSON.stringify(this.plan(styles.find((s) => s.id === id)!, this.stacks)));
+    for (const [id] of old) this.rooms.delete(id);
+    const { group, lights } = this.roomFor(this.style, this.layout);
+    if (this.roomGroup) this.scene.remove(this.roomGroup);
+    this.roomGroup = group;
+    this.scene.add(group);
+    for (const [uniform, value] of lights) uniform.value = value;
 
-    this.scene.environment?.dispose();
-    this.scene.environment = reflections(this.renderer, this.style.panels, this.style.ambient);
+    this.scene.environment = this.mirror(this.style);
     this.scene.environmentIntensity = this.style.id === "loft" ? 0.75 : 0.8;
     this.scene.background = new THREE.Color(this.style.ambient);
     this.key.color.set(this.style.key.color);
@@ -220,26 +235,96 @@ export class AlbumWall {
     (this.dust.material as THREE.PointsMaterial).color.set(this.style.dust);
     for (const s of this.stacks) { s.pose = undefined; for (const sleeve of s.sleeves) this.wallPose(s, sleeve); }
     this.aimLamp(this.layout);
+    this.compile(this.rooms.get(this.style.id)!);
+    // The new room shares most shaders with the old one, so the old one goes last.
+    for (const [, room] of old) room.ready!.finally(() => disposeRoom(room.group));
+    if (!this.welcoming) void this.prepare();
   }
 
   /** Builds the room for a layout. Nothing in it moves, so its places are worked out only once. */
-  private furnish(layout: Layout) {
-    const group = this.style.build(layout, this.renderer);
+  private furnish(style: RoomStyle, layout: Layout): Room {
+    // It sets up its light in copies, so the room that is on show keeps its own.
+    const uniforms: { value: unknown }[] = Object.values(room), before = uniforms.map((u) => u.value);
+    for (const [uniform, copy] of lighting()) uniform.value = copy;
+    const group = style.build(layout, this.renderer), lights: Room["lights"] = uniforms.map((u) => [u, u.value]);
+    uniforms.forEach((u, i) => { u.value = before[i]; });
     group.updateMatrixWorld(true);
     group.matrixWorldAutoUpdate = false;
-    return group;
+    return { plan: JSON.stringify(layout), group, lights };
+  }
+  private roomFor(style: RoomStyle, layout: Layout) {
+    const built = this.rooms.get(style.id) ?? this.furnish(style, layout);
+    this.rooms.set(style.id, built);
+    return built;
+  }
+  private compile(room: Room) { return (room.ready ??= this.renderer.compileAsync(room.group, this.camera, this.scene).catch(() => {})); }
+  private mirror(style: RoomStyle) {
+    if (!this.mirrors.has(style.id)) this.mirrors.set(style.id, reflections(this.renderer, style.panels, style.ambient));
+    return this.mirrors.get(style.id)!;
   }
 
-  /** Gives stacks their places, column by column. */
-  private place(stacks: Stack3D[], rows: number, beside = 0): Layout {
-    const columns = Math.max(this.style.leastColumns, Math.ceil(stacks.length / rows));
-    const ledges = Array.from({ length: rows }, (_, r) => ((rows - 1) / 2 - r) * this.style.pitchY - 0.5);
-    stacks.forEach((s, i) => { s.x = Math.floor(i / rows) * PITCH; s.y = ledges[i % rows]; });
-    const right = Math.max(0, columns - 1) * PITCH, { before, after, below, above } = this.style.around, from = -before, to = right + Math.max(after, beside && beside + after - 0.8), spare = Math.max(0, 10.5 - (to - from)) / 2;
+  /** Gets the other rooms ready while nobody is doing anything, one small step at a time. */
+  private async prepare() {
+    const turn = ++this.preparing;
+    const quiet = async () => {
+      do await new Promise((r) => setTimeout(r, 120));
+      while (turn === this.preparing && (this.mode !== "wall" || document.hidden || this.hanging || this.held || this.drag || this.pendingStyle || this.arriving || this.restless
+        || this.dim < 0.98 || Math.abs(this.scroll - this.scrollGoal) > 0.01 || performance.now() - this.lastTouch < 700));
+      return turn === this.preparing;
+    };
+    for (const style of styles) {
+      if (style === this.style || this.rooms.has(style.id)) continue;
+      for (const step of [...style.paint, () => this.mirror(style)]) { if (!(await quiet())) return; step(this.renderer); }
+      if (!(await quiet())) return;
+      const built = this.roomFor(style, this.plan(style, this.stacks));
+      await this.compile(built);
+      if (!(await quiet())) return;
+      this.glimpse(built);
+    }
+  }
+
+  /** Draws a room once where nobody sees it, because the first time takes a graphics card the longest. */
+  private glimpse({ group, lights }: Room) {
+    const now = this.roomGroup!, before = lighting(), { shadowMap } = this.renderer, shadows = shadowMap.needsUpdate;
+    const everything = (culled: boolean) => group.traverse((o) => { o.frustumCulled = culled; });
+    shadowMap.needsUpdate = false;
+    this.scene.remove(now);
+    this.scene.add(group);
+    for (const [uniform, value] of lights) uniform.value = value;
+    everything(false);
+    this.renderer.render(this.scene, this.camera);
+    everything(true);
+    for (const [uniform, value] of before) uniform.value = value;
+    this.scene.remove(group);
+    this.scene.add(now);
+    shadowMap.needsUpdate = shadows;
+    this.renderer.render(this.scene, this.camera); // the page only ever shows this one
+  }
+
+  /** How many ledges a style needs for this many stacks. */
+  private rows(style: RoomStyle, n: number) {
+    const usual = this.camera.aspect < 1 ? style.portraitRows : style.landscapeRows;
+    // A very long wall gets one more ledge, so that it still fits a room.
+    return Math.min(n > usual * 12 + 4 ? usual + 1 : usual, Math.max(style.leastRows, n));
+  }
+
+  /** Works out where everything goes in a room, column by column. */
+  private plan(style: RoomStyle, stacks: Stack3D[], rows = this.rows(style, stacks.length), beside = this.extension ? BESIDE + this.extension.width : 0): Layout {
+    const columns = Math.max(style.leastColumns, Math.ceil(stacks.length / rows));
+    const ledges = Array.from({ length: rows }, (_, r) => ((rows - 1) / 2 - r) * style.pitchY - 0.5);
+    const right = Math.max(0, columns - 1) * PITCH, { before, after, below, above } = style.around;
+    const from = -before, to = right + Math.max(after, beside && beside + after - 0.8), spare = Math.max(0, 10.5 - (to - from)) / 2;
     return {
-      columns, pitch: PITCH, ledges, left: 0, right, places: stacks.map(({ year, x, y }) => ({ year, x, y })),
+      columns, pitch: PITCH, ledges, left: 0, right, places: stacks.map(({ year }, i) => ({ year, x: Math.floor(i / rows) * PITCH, y: ledges[i % rows] })),
       space: { left: from - spare, right: to + spare, floor: ledges[rows - 1] - below, ceiling: ledges[0] + above },
     };
+  }
+
+  /** Gives stacks their places in the present room. */
+  private place(stacks: Stack3D[], rows?: number, beside?: number) {
+    const layout = this.plan(this.style, stacks, rows, beside);
+    layout.places.forEach(({ x, y }, i) => { stacks[i].x = x; stacks[i].y = y; });
+    return layout;
   }
 
   /** Adds something else to the room. There is one place for it, past the newest stack. */
@@ -767,17 +852,18 @@ export class AlbumWall {
 
     // From here on nothing waits, so the page never shows the rearranged wall.
     const { renderer, scene, canvas, layout, hover } = this, ratio = renderer.getPixelRatio();
-    const uniforms = Object.values(room).map((u) => [u, !u.value || typeof u.value === "number" || u.value instanceof THREE.Texture ? u.value : u.value.clone()] as const);
+    const uniforms = lighting();
     const places = this.stacks.map((s) => [s, s.x, s.y] as const);
     const poses = this.stacks.flatMap((s) => s.sleeves).map((s) => [s.root, s.root.visible, s.root.position.clone(), s.root.quaternion.clone()] as const);
     const away = [this.roomGroup, this.extensionRoot, this.dust].filter((o): o is THREE.Group => !!o && o.visible);
-    let blob: Promise<Blob>, set: THREE.Group | undefined;
+    let blob: Promise<Blob>, set: Room | undefined;
     try {
       this.hover = -1;
       for (const o of away) o.visible = false;
       for (const [root] of poses) root.visible = false;
-      set = this.furnish((this.layout = this.place(shown, plan.rows)));
-      scene.add(set);
+      set = this.furnish(this.style, (this.layout = this.place(shown, plan.rows, 0)));
+      scene.add(set.group);
+      for (const [uniform, value] of set.lights) uniform.value = value;
       room.uDim.value = 1;
       for (const s of shown) for (const sleeve of s.sleeves) {
         this.wallPose(s, sleeve);
@@ -796,10 +882,10 @@ export class AlbumWall {
       blob = finish(canvas, width, height, this.style.id === "loft" ? 0.15 : 0.5);
     } finally {
       for (const [sleeve, map] of sharp) sleeve.swapFront(map)?.dispose();
-      for (const [u, value] of uniforms) (u as { value: unknown }).value = value;
-      for (const [s, x, y] of places) { s.x = x; s.y = y; }
+      for (const [uniform, value] of uniforms) uniform.value = value;
+      for (const [s, x, y] of places) { s.x = x; s.y = y; s.pose = undefined; } // hung for the picture, so to be hung again
       for (const [root, visible, position, quaternion] of poses) { root.visible = visible; root.position.copy(position); root.quaternion.copy(quaternion); root.matrixWorldAutoUpdate = true; }
-      if (set) { scene.remove(set); disposeRoom(set); }
+      if (set) { scene.remove(set.group); disposeRoom(set.group); }
       for (const o of away) o.visible = true;
       this.layout = layout;
       this.aimLamp(layout);

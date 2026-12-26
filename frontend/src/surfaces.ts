@@ -81,32 +81,45 @@ function photograph(renderer: THREE.WebGLRenderer, shape: THREE.BufferGeometry, 
     scene.add(mesh);
     return mesh;
   });
+  const page = new THREE.Mesh(new THREE.PlaneGeometry(TILE, TILE), new THREE.MeshBasicMaterial());
+  page.position.set(TILE / 2, TILE / 2, 0);
+  page.updateMatrixWorld();
   const shoot = (srgb: boolean) => {
     const size = Math.min(2048, renderer.capabilities.maxTextureSize);
-    const target = new THREE.WebGLRenderTarget(size, size, { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace });
-    target.texture.wrapS = target.texture.wrapT = THREE.RepeatWrapping;
-    target.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const target = new THREE.WebGLRenderTarget(size, size, { samples: 4, colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace });
     const before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
+    // Smooth edges take several times the memory while drawing, so only a plain copy is kept.
+    const copy = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace });
+    copy.texture.wrapS = copy.texture.wrapT = THREE.RepeatWrapping;
+    copy.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    page.material.map = target.texture;
+    renderer.setRenderTarget(copy);
+    renderer.render(page, camera);
     renderer.setRenderTarget(before);
-    return target.texture;
+    target.dispose();
+    return copy.texture;
   };
   const map = shoot(true);
   meshes.forEach((mesh, k) => { mesh.material = relief[k]; mesh.instanceColor = null; });
   scene.background = new THREE.Color().setRGB(0.5, 0.5, 1, THREE.LinearSRGBColorSpace);
   const normalMap = shoot(false);
   for (const mesh of meshes) mesh.dispose();
-  for (const material of [...color, ...relief]) material.dispose();
+  for (const material of [...color, ...relief, page.material]) material.dispose();
+  page.geometry.dispose();
   shape.dispose();
   return { map, normalMap };
 }
 
 const turn = (random: () => number, x: number, y: number, z: number): [number, number, number] => [(random() - 0.5) * x, (random() - 0.5) * y, (random() - 0.5) * z];
 
+/** The boards that planks are cut from. */
+export const plankFaces = [0, 1, 2, 3, 4].map((i) => () => wood(31 + i * 7, i % 2 ? "#b08a62" : "#9a7b5b", i % 2 ? "#4b3221" : "#443326", 0.65 + (i % 3) * 0.2));
+
 export const planks = (renderer: THREE.WebGLRenderer): Maps => keep("planks", () => {
   const random = rng(21), L = TILE / 3, H = TILE / 26, pieces: Piece[] = [];
-  const boards = [0, 1, 2, 3, 4].map((i) => ({ ...wood(31 + i * 7, i % 2 ? "#b08a62" : "#9a7b5b", i % 2 ? "#4b3221" : "#443326", 0.65 + (i % 3) * 0.2), bumpScale: 5 }));
+  const boards = plankFaces.map((face) => ({ ...face(), bumpScale: 5 }));
   for (let r = 0; r < 26; r++)
     for (let i = 0, from = random() * L; i < 3; i++)
       pieces.push({ x: from + i * L, y: (r + 0.5) * H, z: random() * 0.018, r: turn(random, 0.02, 0, 0.003), tint: blend("#000000", random() < 0.3 ? "#e8d8c6" : "#ffffff", Math.min(1, 0.66 + random() * 0.42)) });
@@ -115,13 +128,15 @@ export const planks = (renderer: THREE.WebGLRenderer): Maps => keep("planks", ()
 });
 
 /** Whitewashed brick: paint worn thin over red clay. */
+export const brickFaces = [0.9, 0.8, 0.72, 0.9, 0.78, 0.66, 0.9].map((whole, i) => () => keep(`brick ${i}`, () => surface(256, 96, (x, y) => {
+  const u = x / 42, v = y / 42, worn = clamp((fbm(u * 1.5, v * 1.5, 60 + i, 4) - whole) * 9, 0, 1), rough = fbm(u * 4, v * 4, 80 + i, 3);
+  const paint = 214 + rough * 32, clay = [158 + rough * 40, 92 + rough * 40, 70 + rough * 30];
+  return [paint + (clay[0] - paint) * worn, paint - 4 + (clay[1] - paint) * worn, paint - 13 + (clay[2] - paint) * worn, clamp(rough * 0.8 + (1 - worn) * 0.2, 0, 1)];
+})));
+
 export const bricks = (renderer: THREE.WebGLRenderer): Maps => keep("bricks", () => {
   const random = rng(8), W = TILE / 22, H = TILE / 64, pieces: Piece[] = [];
-  const faces = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ bumpScale: 5, ...surface(256, 96, (x, y) => {
-    const u = x / 42, v = y / 42, worn = clamp((fbm(u * 1.5, v * 1.5, 60 + i, 4) - [0.9, 0.8, 0.72, 0.9, 0.78, 0.66, 0.9][i]) * 9, 0, 1), rough = fbm(u * 4, v * 4, 80 + i, 3);
-    const paint = 214 + rough * 32, clay = [158 + rough * 40, 92 + rough * 40, 70 + rough * 30];
-    return [paint + (clay[0] - paint) * worn, paint - 4 + (clay[1] - paint) * worn, paint - 13 + (clay[2] - paint) * worn, clamp(rough * 0.8 + (1 - worn) * 0.2, 0, 1)];
-  }) }));
+  const faces = brickFaces.map((face) => ({ ...face(), bumpScale: 5 }));
   for (let r = 0; r < 64; r++)
     for (let i = 0; i < 22; i++)
       pieces.push({ x: (i + (r % 2) * 0.5) * W + (random() - 0.5) * 0.008, y: (r + 0.5) * H, z: random() * 0.016, r: turn(random, 0.03, 0.02, 0.012), tint: blend("#d9d2c6", "#ffffff", random()) });

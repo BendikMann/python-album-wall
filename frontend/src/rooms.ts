@@ -5,7 +5,7 @@ import { room } from "./light";
 import { bend, gas, glow, tubes, type Area, type Pool } from "./neon";
 import { rng } from "./noise";
 import { beams, jukebox, lamp, plant, rug, shell, sideboard, speaker, type Space } from "./scenery";
-import { bricks, Kit, painted, planks, sheet, standard, stretch, tiles, wood } from "./surfaces";
+import { bricks, brickFaces, Kit, painted, planks, plankFaces, sheet, standard, stretch, tiles, wood } from "./surfaces";
 import { asTexture } from "./sleeve";
 export { disposeRoom } from "./surfaces";
 
@@ -43,6 +43,8 @@ export interface RoomStyle {
   /** The color of the fire or the lamps in the room. */
   spot: [number, number, number];
   dust: string;
+  /** What takes longest to paint, in small steps, so that it can be done before someone asks for this room. */
+  paint: ((renderer: THREE.WebGLRenderer) => unknown)[];
   build(layout: Layout, renderer: THREE.WebGLRenderer): THREE.Group;
 }
 
@@ -99,11 +101,15 @@ function backing(space: Space, material: THREE.Material) {
 
 const middle = (s: Space) => (s.left + s.right) / 2;
 
+const timber = () => wood(5, "#a06f3e", "#3a2113", 0.2);
+const walnutGrain = () => wood(77, "#6e4128", "#1f0f09", 0);
+
 const cabin: RoomStyle = {
   id: "cabin", name: "Cabin", landscapeRows: 2, portraitRows: 3, leastRows: 1, leastColumns: 1, pitchY: 1.44, margin: 0.86, drift: 0,
   around: { before: 2.4, after: 2.4, below: 2.9, above: 2.2 },
   panels: [["#ff9a4a", 6, 4, -3, 5, 4, 1.6], ["#ffb066", 1.5, 5, 1, 4, 1.5, 4], ["#35506b", 1.4, -5, 2, 4, 2, 4]],
   ambient: "#1a100a", key: { color: "#ffe2c2", power: 3.1, from: [0.55, -0.16, 1] }, exposure: 1.05, spot: [7, 3.7, 1.7], dust: "#ffb070",
+  paint: [timber, ...plankFaces, planks],
   build(layout, renderer) {
     const { space, ledges } = layout, mid = middle(space), w = space.right - space.left;
     room.uMode.value = 0;
@@ -111,29 +117,30 @@ const cabin: RoomStyle = {
     room.uSpot.value.set(layout.right + 0.4, space.floor + 1.4, 9);
     room.uFire.value.y = Math.max(3.4, w / 2);
 
-    const boards = planks(renderer), timber = wood(5, "#a06f3e", "#3a2113", 0.2);
+    const boards = planks(renderer), beam = timber();
     const wall = backing(space, standard({ ...boards, roughness: 0.86 }));
 
-    const kit = new Kit(), ledge = standard({ ...timber, bumpScale: 4, roughness: 0.7 }), iron = standard({ color: "#1b1817", roughness: 0.55, metalness: 0.75 });
+    // The light comes from below, so the lip of a ledge would draw a dark line across the foot of every record.
+    const kit = new Kit(), shelves = new Kit(), ledge = standard({ ...beam, bumpScale: 4, roughness: 0.7 }), iron = standard({ color: "#1b1817", roughness: 0.55, metalness: 0.75 });
     // Ledges cut from thicker timber, with the years painted on their fronts.
     const from = layout.left - 0.95, to = layout.right + 0.78;
     for (const y of ledges) {
       const l = to - from, x = (from + to) / 2;
-      kit.add(ledge, stretch(new RoundedBoxGeometry(l, 0.055, 0.27, 3, 0.012), l / 2.6), { at: [x, y - 0.0275, 0.135] });
-      kit.add(ledge, stretch(new RoundedBoxGeometry(l, 0.155, 0.045, 3, 0.012), l / 2.6), { at: [x, y - 0.042, 0.285] });
+      shelves.add(ledge, stretch(new RoundedBoxGeometry(l, 0.055, 0.27, 3, 0.012), l / 2.6), { at: [x, y - 0.0275, 0.135] });
+      shelves.add(ledge, stretch(new RoundedBoxGeometry(l, 0.155, 0.045, 3, 0.012), l / 2.6), { at: [x, y - 0.042, 0.285] });
       for (const b of spread(from + 0.3, to - 0.3, layout.pitch * 2)) {
         kit.box(iron, 0.05, 0.34, 0.012, { at: [b, y - 0.2, 0.012] }, 0.004);
         kit.box(iron, 0.05, 0.3, 0.012, { at: [b, y - 0.18, 0.13], turn: [0.85, 0, 0] }, 0.004);
       }
     }
-    const group = new THREE.Group().add(wall, kit.done());
+    const group = new THREE.Group().add(wall, shelves.done(false), kit.done());
     group.add(labels(layout.places.map((p) => ({ text: String(p.year), font: "Rokkitt", x: p.x, y: p.y - 0.043, z: 0.3095, height: 0.118, color: "#f0e2c4" })), 0.5));
 
     group.add(shell(space,
       standard({ ...boards, color: "#8d6f58", roughness: 0.7 }, "scenery"),
       standard({ ...boards, color: "#8a7462", roughness: 0.9 }, "scenery"),
       standard({ ...boards, color: "#c9b5a0", roughness: 0.86 }, "scenery")));
-    const scene = new Kit(), oak = standard({ ...timber, roughness: 0.75 }, "scenery"), dark = standard({ color: "#1c1512", roughness: 0.7 }, "scenery"), brass = standard({ color: "#a8783a", metalness: 0.9, roughness: 0.3 }, "scenery");
+    const scene = new Kit(), oak = standard({ ...beam, roughness: 0.75 }, "scenery"), dark = standard({ color: "#1c1512", roughness: 0.7 }, "scenery"), brass = standard({ color: "#a8783a", metalness: 0.9, roughness: 0.3 }, "scenery");
     beams(scene, oak, space, 3.4, 0.42, 0.45);
     listening(scene, layout, oak, dark, brass);
     rug(scene, "cabin rug", ["#7c2f22", "#d9c49a", "#1f2c33", "#c07a34"], mid, space.floor, 4.4, 8.6, 4.6);
@@ -154,6 +161,7 @@ const loft: RoomStyle = {
   around: { before: 2.4, after: 3, below: 2.9, above: 2.2 },
   panels: [["#fff2dc", 6, -4, 2, 4, 3, 4], ["#bcd4ea", 2, 4, 3, 4, 4, 2]],
   ambient: "#8b8f94", key: { color: "#fff1dc", power: 2.7, from: [-0.95, 0.85, 1.25] }, exposure: 0.92, spot: [1.1, 1.15, 1.2], dust: "#fff6df",
+  paint: [timber, ...plankFaces, planks, ...brickFaces, bricks],
   build(layout, renderer) {
     const { space, ledges } = layout, random = rng(8), mid = middle(space);
     room.uMode.value = 1;
@@ -185,7 +193,7 @@ const loft: RoomStyle = {
       standard({ ...boards, color: "#d8c3a8", roughness: 0.6 }, "scenery"),
       standard({ color: "#d9d6cf", roughness: 1 }, "scenery"),
       standard({ ...brick, roughness: 0.93 }, "scenery")));
-    const scene = new Kit(), oak = standard({ ...wood(5, "#a06f3e", "#3a2113", 0.2), color: "#ffe9cf", roughness: 0.7 }, "scenery"), black = standard({ color: "#1f2022", roughness: 0.5, metalness: 0.4 }, "scenery");
+    const scene = new Kit(), oak = standard({ ...timber(), color: "#ffe9cf", roughness: 0.7 }, "scenery"), black = standard({ color: "#1f2022", roughness: 0.5, metalness: 0.4 }, "scenery");
     beams(scene, black, space, 4.6, 0.3, 0.44);
     listening(scene, layout, oak, standard({ color: "#2a2724", roughness: 0.7 }, "scenery"), standard({ color: "#b9bcc0", metalness: 0.9, roughness: 0.3 }, "scenery"));
     rug(scene, "loft rug", ["#e6dcc6", "#3a4a52", "#c96a3b", "#8a9a7a"], mid, space.floor, 4.4, 7.8, 4.4);
@@ -200,6 +208,7 @@ const lounge: RoomStyle = {
   around: { before: 4.5, after: 2.9, below: 2.55, above: 2 },
   panels: [["#ffb870", 3.4, 0, 5, 3, 6, 1.2], ["#ff4f86", 7, -5, 0, 3, 0.5, 3], ["#ff8d4f", 5, 5, -1, 3, 0.7, 3], ["#2f7f86", 2, 0, -4, 4, 6, 1.4]],
   ambient: "#0b0d10", key: { color: "#e8d9d2", power: 2.4, from: [-0.15, 0.5, 1] }, exposure: 1.08, spot: [3.2, 1.7, 0.8], dust: "#ffc9a0",
+  paint: [walnutGrain, tiles],
   build(layout, renderer) {
     const { space, ledges } = layout, mid = middle(space), w = space.right - space.left, lowest = ledges[ledges.length - 1];
     room.uMode.value = 2;
@@ -236,7 +245,7 @@ const lounge: RoomStyle = {
     group.add(neon.done(false), haze);
 
     // Walnut shelves with a brass rail, lit along their back edge.
-    const grain = wood(77, "#6e4128", "#1f0f09", 0), walnut = standard({ ...grain, color: "#a88a78", bumpScale: 0.5, roughness: 0.5 }), brass = standard({ color: "#c08b45", metalness: 1, roughness: 0.22 });
+    const grain = walnutGrain(), walnut = standard({ ...grain, color: "#a88a78", bumpScale: 0.5, roughness: 0.5 }), brass = standard({ color: "#c08b45", metalness: 1, roughness: 0.22 });
     const strip = new THREE.MeshBasicMaterial({ color: new THREE.Color("#ffc68a").multiplyScalar(1.15), toneMapped: false });
     for (const y of ledges) {
       kit.add(walnut, stretch(new RoundedBoxGeometry(long, 0.075, 0.3, 3, 0.02), long / 2.6), { at: [x, y - 0.0375, 0.15] });
