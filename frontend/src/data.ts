@@ -26,6 +26,8 @@ export interface Palette {
 }
 export interface Album {
   id: number;
+  /** All editions of an album have the same one. The samples have none. */
+  release_group?: string;
   title: string;
   artist: string;
   year: number;

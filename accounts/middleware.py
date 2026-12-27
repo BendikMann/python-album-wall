@@ -5,7 +5,11 @@ from accounts.usernames import needs_username
 
 # The images are also exempt because reading the user would stop covers from being
 # cached once for everyone.
-EXEMPT_URL_NAMES = {"choose-username", "logout", "album-cover", "album-art", "wall-api"}
+EXEMPT_URL_NAMES = {
+    "choose-username", "logout", "album-cover", "album-art", "wall-api",
+    # These answer with JSON, and say themselves that a username is missing.
+    "critique-api", "papers-api", "paper-api", "bin-api",
+}
 
 
 class ChooseUsernameMiddleware:

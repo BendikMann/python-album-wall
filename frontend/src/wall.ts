@@ -12,19 +12,31 @@ export type Mode = "wall" | "display" | "still";
 export interface Held { album: Album; place: number; count: number; next?: Album; open: boolean; pulled: boolean }
 /** Something else in the room, such as postcards pinned beside the stacks. */
 export interface Extension {
+  /** Stands somewhere in the room, so x and y are the same as on the wall. It is built last, and `width` isn't used. */
+  inRoom?: boolean;
   /** Room it needs to the right of the stacks, in sleeves, when a sleeve is this many pixels on the page. */
   width(sleeve: number): number;
   /** Builds its objects, with x = 0 where that room begins. Called again when the setting or shape changes. */
-  build(space: { height: number; style: RoomStyle }): THREE.Object3D;
+  build(space: { height: number; style: RoomStyle; layout: Layout }): THREE.Object3D;
   /** A click on one of its objects. */
   click(object: THREE.Object3D): void;
   update?(dt: number): void;
 }
+/** What happens to the papers that are stuck to an album in someone's hands. A paper is known by its number. */
+export interface Papers {
+  tap(paper: number): void;
+  /** Someone begins to drag a paper. Says whether they may, and then the rest of the gesture is not the wall's. */
+  grab(paper: number, e: PointerEvent): boolean;
+}
+/** Where the camera stands to look at something closely, and how far it looks down. */
+export interface Viewpoint { at: THREE.Vector3; down: number }
 export interface WallEvents {
   /** Stacks were added, removed or replaced. */
   changed(): void;
   held(held: Held | null): void;
   exitDisplay(): void;
+  /** Someone clicked away from what they had gone up to. */
+  left(): void;
 }
 interface Stack3D { id: string; year: number; sleeves: Sleeve[]; x: number; y: number; /** What its sleeves were last arranged for. */ pose?: string }
 
@@ -61,8 +73,10 @@ export class AlbumWall {
   private key = new THREE.DirectionalLight();
   private style: RoomStyle = styles[0];
   private layout!: Layout;
-  private extension?: Extension;
-  private extensionRoot?: THREE.Object3D;
+  private extensions: { it: Extension; root?: THREE.Object3D }[] = [];
+  papers?: Papers;
+  private viewpoint: Viewpoint | null = null;
+  private down = 0;
   private visit = 0;
   private arriving: (() => void) | null = null;
   private roomGroup?: THREE.Group;
@@ -88,7 +102,7 @@ export class AlbumWall {
   private pitch = 0;
   private pointer = new THREE.Vector2();
   private look = new THREE.Vector2();
-  private drag: { x: number; y: number; moved: number; yaw: number; time: number } | null = null;
+  private drag: { x: number; y: number; moved: number; yaw: number; time: number; paper?: number } | null = null;
   private dim = 0;
   private pendingStyle: RoomStyle | null = null;
   private time = 0;
@@ -255,7 +269,7 @@ export class AlbumWall {
   }
 
   /** Whether a place on the wall is in view, or nearly. */
-  private near(x: number) { return this.steppedBack || this.back > 0.01 || Math.abs(x - this.scroll) < this.wallDistance() * TAN * this.camera.aspect + 1.2; }
+  private near(x: number) { return this.steppedBack || !!this.viewpoint || this.back > 0.01 || Math.abs(x - this.scroll) < this.wallDistance() * TAN * this.camera.aspect + 1.2; }
 
   get styleId() { return (this.pendingStyle ?? this.style).id; }
   setStyle(id: string) {
@@ -281,8 +295,9 @@ export class AlbumWall {
 
   private arrange() {
     this.layout = this.place(this.stacks, undefined, 0); // what is beside the records is sized by where they hang
-    this.placeExtension();
+    this.placeExtensions(false);
     this.layout = this.place(this.stacks);
+    this.placeExtensions(true);
     // Rooms that were built for other records, or for a screen of another shape, are no longer of use.
     const old = [...this.rooms].filter(([id, room]) => room.plan !== JSON.stringify(this.plan(styles.find((s) => s.id === id)!, this.stacks)));
     for (const [id] of old) this.rooms.delete(id);
@@ -395,7 +410,7 @@ export class AlbumWall {
   }
 
   /** Works out where everything goes in a room, column by column. */
-  private plan(style: RoomStyle, stacks: Stack3D[], rows = this.rows(style, stacks.length), beside = this.extension ? BESIDE + this.extension.width(this.sleeveSize(style, rows)) : 0): Layout {
+  private plan(style: RoomStyle, stacks: Stack3D[], rows = this.rows(style, stacks.length), beside = this.beside(this.sleeveSize(style, rows))): Layout {
     const columns = Math.max(style.leastColumns, Math.ceil(stacks.length / rows));
     const ledges = Array.from({ length: rows }, (_, r) => ((rows - 1) / 2 - r) * style.pitchY - 0.5);
     const right = Math.max(0, columns - 1) * PITCH, { before, after, below, above } = style.around;
@@ -413,22 +428,51 @@ export class AlbumWall {
     return layout;
   }
 
-  /** Adds something else to the room. There is one place for it, past the newest stack. */
+  /** Adds something else to the room, side by side past the newest stack. Asked again, it makes the room for it anew. */
   extend(extension: Extension) {
-    this.extension = extension;
+    if (!this.extensions.some(({ it }) => it === extension)) this.extensions.push({ it: extension });
     if (!this.roomGroup) return; // start() places it
     this.arrange(); // the room may have to be longer
     this.resize();
   }
-  private placeExtension() {
-    if (this.extensionRoot) { this.scene.remove(this.extensionRoot); disposeRoom(this.extensionRoot); }
-    this.extensionRoot = undefined;
-    if (!this.extension) return;
-    const height = this.layout.ledges.length * PITCH;
-    this.extensionRoot = this.extension.build({ height, style: this.style });
-    this.extensionRoot.position.x = this.layout.right + BESIDE;
-    this.extensionRoot.visible = this.mode === "wall";
-    this.scene.add(this.extensionRoot);
+  /** Builds one that stands in the room again, because it changed. */
+  rebuild(extension: Extension) {
+    const one = this.extensions.find(({ it }) => it === extension);
+    if (!one || !this.roomGroup) return;
+    this.placeExtension(one, 0);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.stir();
+  }
+  private placeExtensions(inRoom: boolean) {
+    let x = this.layout.right + BESIDE;
+    for (const one of this.extensions) if (!!one.it.inRoom === inRoom) {
+      this.placeExtension(one, inRoom ? 0 : x);
+      if (!inRoom) x += one.it.width(this.sleeveSize());
+    }
+  }
+  private placeExtension(one: { it: Extension; root?: THREE.Object3D }, x: number) {
+    if (one.root) { this.scene.remove(one.root); disposeRoom(one.root); }
+    one.root = one.it.build({ height: this.layout.ledges.length * PITCH, style: this.style, layout: this.layout });
+    one.root.position.x = x;
+    one.root.visible = this.mode === "wall";
+    this.scene.add(one.root);
+  }
+  /** How far beyond the newest stack the wall goes on, for what hangs there. */
+  private beside(sleeve = this.sleeveSize()) {
+    const there = this.extensions.filter(({ it }) => !it.inRoom);
+    return there.length ? there.reduce((sum, { it }) => sum + it.width(sleeve), BESIDE) : 0;
+  }
+
+  /** From how far away something this large fills the view. */
+  distanceFor(width: number, height: number) { return Math.max(height, width / this.camera.aspect) / 2 / TAN; }
+  get looksClosely() { return !!this.viewpoint; }
+  /** Goes up to something in the room, or back to the records. */
+  approach(viewpoint: Viewpoint | null) {
+    this.putBack();
+    this.stir();
+    this.lastTouch = performance.now();
+    this.velocity = 0;
+    this.viewpoint = viewpoint;
   }
 
   resize() {
@@ -441,7 +485,7 @@ export class AlbumWall {
     setCloseUp(Math.min(w, h) * this.renderer.getPixelRatio());
     if (first || wasPortrait !== this.camera.aspect < 1) this.arrange();
     const half = this.wallDistance() * TAN * this.camera.aspect;
-    const low = this.layout.left - 0.95 + half, high = this.layout.right + BESIDE + (this.mode === "wall" ? this.extension?.width(this.sleeveSize()) ?? 0 : 0) - half;
+    const low = this.layout.left - 0.95 + half, high = this.layout.right + ((this.mode === "wall" && this.beside()) || BESIDE) - half;
     const mid = (low + high) / 2;
     this.range = low < high ? [low, high] : [mid, mid];
     this.scrollGoal = clamp(this.scrollGoal, ...this.range);
@@ -459,6 +503,7 @@ export class AlbumWall {
 
   take(stack: number, at = 0) {
     if (!this.stacks[stack]?.sleeves[at]) return;
+    this.viewpoint = null;
     if (this.held && this.held.stack !== stack) this.putBack();
     this.held = { stack, at };
     this.hover = -1;
@@ -506,13 +551,52 @@ export class AlbumWall {
     this.stir();
     this.putBack();
     this.mode = mode;
+    this.viewpoint = null;
     // On display, the wall is only its owner's records.
-    if (this.extensionRoot) this.extensionRoot.visible = mode === "wall";
+    for (const { root } of this.extensions) if (root) root.visible = mode === "wall";
+    for (const { sleeves } of this.stacks) for (const s of sleeves) if (s.stuck) s.stuck.visible = mode === "wall";
     this.resize();
     this.hover = -1;
     this.steppedBack = false;
     this.tour = { step: 0, wait: 6, direction: this.scroll > (this.range[0] + this.range[1]) / 2 ? -1 : 1, last: -1 };
   }
+  /** Shows the front of the album in hand, closed, so that something can be stuck to it. */
+  showFront() {
+    const s = this.current();
+    if (!s) return;
+    s.open = s.pulled = false;
+    this.pitch = 0;
+    this.faceFront();
+    this.tell();
+  }
+  /** Where a place on the front of the album in hand is on the page: its middle, how large a sleeve is there, and how it is turned. */
+  coverOnPage(x = 0, y = 0): { left: number; top: number; size: number; turn: number } | null {
+    const s = this.current();
+    if (!s) return null;
+    this.camera.updateMatrixWorld();
+    s.root.updateMatrixWorld(true);
+    const page = this.canvas.getBoundingClientRect();
+    const [a, b] = [x - 0.05, x + 0.05].map((x) => {
+      const p = s.front3D.localToWorld(new THREE.Vector3(x, y, 0)).project(this.camera);
+      return { left: page.left + ((p.x + 1) / 2) * page.width, top: page.top + ((1 - p.y) / 2) * page.height };
+    });
+    return { left: (a.left + b.left) / 2, top: (a.top + b.top) / 2, size: Math.hypot(b.left - a.left, b.top - a.top) * 10, turn: Math.atan2(b.top - a.top, b.left - a.left) };
+  }
+  /** The place on that front that is behind a point on the page, from its middle. */
+  coverAt(left: number, top: number): { x: number; y: number } | null {
+    const s = this.current();
+    if (!s) return null;
+    const page = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((left - page.left) / page.width) * 2 - 1, 1 - ((top - page.top) / page.height) * 2), this.camera);
+    const front = s.front3D, plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, 1).transformDirection(front.matrixWorld), front.getWorldPosition(new THREE.Vector3()));
+    const hit = this.ray.ray.intersectPlane(plane, new THREE.Vector3());
+    if (!hit) return null;
+    const { x, y } = front.worldToLocal(hit);
+    return { x, y };
+  }
+  /** Draws the shadows again, after something was stuck to an album or taken off it. */
+  touched() { this.renderer.shadowMap.needsUpdate = true; this.stir(); }
+
   private faceFront() { this.yawGoal = Math.round(this.yawGoal / (Math.PI * 2)) * Math.PI * 2; }
   private current() { return this.held && this.stacks[this.held.stack].sleeves[this.held.at]; }
   private tell() {
@@ -637,7 +721,7 @@ export class AlbumWall {
       at(e);
       if (this.mode !== "wall") return this.on.exitDisplay();
       c.setPointerCapture(e.pointerId);
-      this.drag = { x: e.clientX, y: e.clientY, moved: 0, yaw: this.yawGoal, time: performance.now() };
+      this.drag = { x: e.clientX, y: e.clientY, moved: 0, yaw: this.yawGoal, time: performance.now(), paper: this.pickPaper() };
       this.velocity = 0;
       this.lastTouch = performance.now();
     });
@@ -649,14 +733,23 @@ export class AlbumWall {
       if (!d) {
         if (e.pointerType === "mouse") {
           const hit = this.pick();
-          if (!this.held) this.hover = hit ? this.stackOf(hit) : -1;
-          c.style.cursor = hit || this.pickExtension() ? "pointer" : this.held ? "default" : "grab";
+          if (!this.held) this.hover = hit && !this.viewpoint ? this.stackOf(hit) : -1;
+          c.style.cursor = (hit && !this.viewpoint) || this.pickExtension() ? "pointer" : this.held ? "default" : "grab";
         }
         return;
       }
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
       d.moved += Math.abs(dx) + Math.abs(dy);
-      if (d.moved > 6) {
+      if (d.moved > 6 && !this.viewpoint) {
+        if (d.paper !== undefined) {
+          const { paper } = d;
+          d.paper = undefined;
+          if (this.papers?.grab(paper, e)) {
+            this.drag = null;
+            if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
+            return;
+          }
+        }
         if (this.held) {
           this.yawGoal += dx * 0.0085;
           this.pitch = clamp(this.pitch + dy * 0.006, -0.75, 0.75);
@@ -682,11 +775,13 @@ export class AlbumWall {
         return;
       }
       if (e.type === "pointercancel") return;
-      const hit = this.pick();
+      if (d.paper !== undefined) return this.papers?.tap(d.paper);
+      const hit = this.viewpoint ? null : this.pick();
       if (!this.held) {
         const other = hit ? null : this.pickExtension();
         if (hit) this.take(this.stackOf(hit));
-        else if (other) this.extension!.click(other);
+        else if (other) other.it.click(other.object);
+        else if (this.viewpoint) this.on.left();
         return;
       }
       if (!hit || this.stackOf(hit) !== this.held.stack) this.putBack();
@@ -705,7 +800,7 @@ export class AlbumWall {
         if (performance.now() - settled < 420 || Math.abs(amount) < 8) return;
         settled = performance.now();
         this.flip(amount > 0 ? 1 : -1);
-      } else { this.velocity = 0; this.scrollGoal = clamp(this.scrollGoal + amount * 0.0042, ...this.range); }
+      } else if (!this.viewpoint) { this.velocity = 0; this.scrollGoal = clamp(this.scrollGoal + amount * 0.0042, ...this.range); }
     }, { passive: false });
   }
 
@@ -719,10 +814,20 @@ export class AlbumWall {
     for (let o = hit?.object ?? null; o; o = o.parent) if (o.userData.sleeve) return o.userData.sleeve;
     return null;
   }
-  private pickExtension(): THREE.Object3D | null {
-    if (!this.extensionRoot || this.held) return null;
+  private pickExtension(): { it: Extension; object: THREE.Object3D } | null {
+    if (this.held) return null;
     this.ray.setFromCamera(this.pointer, this.camera);
-    return this.ray.intersectObject(this.extensionRoot, true)[0]?.object ?? null;
+    const hits = this.extensions.flatMap(({ it, root }) => (root ? this.ray.intersectObject(root, true).slice(0, 1).map(({ object, distance }) => ({ it, object, distance })) : []));
+    return hits.sort((a, b) => a.distance - b.distance)[0] ?? null;
+  }
+  /** The paper under the pointer on the album in hand, unless something is in front of it. */
+  private pickPaper(): number | undefined {
+    const stuck = this.current()?.stuck;
+    if (!stuck || !this.papers) return;
+    this.ray.setFromCamera(this.pointer, this.camera);
+    const hit = this.ray.intersectObject(this.current()!.root, true).find((h) => { for (let o: THREE.Object3D | null = h.object; o; o = o.parent) if (!o.visible) return false; return true; });
+    const papers: number[] | undefined = hit?.object.userData.papers;
+    return papers?.[Math.floor((hit!.faceIndex ?? 0) / (hit!.object.userData.faces as number))];
   }
   private stackOf(sleeve: Sleeve) { return this.stacks.findIndex((s) => s.sleeves.includes(sleeve)); }
 
@@ -802,9 +907,12 @@ export class AlbumWall {
     const x = THREE.MathUtils.lerp(this.scroll, middle, this.held ? 0 : this.back);
     const y = THREE.MathUtils.lerp(this.wallDrift(), (space.floor + space.ceiling) / 2, this.held ? 0 : this.back);
     const sway = this.calm.matches || this.mode === "still" ? 0 : this.held ? 0.25 : 1, ease = dt ? 1 - Math.exp(-5 * dt) : 1;
-    c.position.lerp(this.step.set(x + this.look.x * 0.2 * sway, y + this.look.y * 0.1 * sway, z), ease);
-    const turn = this.held ? 0 : clamp((this.scrollGoal - this.scroll) * -0.05, -0.12, 0.12) + this.look.x * 0.03 * sway;
-    c.rotation.set(-this.look.y * 0.018 * sway - (this.held ? 0 : this.back * 0.03), THREE.MathUtils.lerp(c.rotation.y, turn, ease), 0);
+    const v = this.held ? null : this.viewpoint;
+    if (v) c.position.lerp(this.step.set(v.at.x + this.look.x * 0.06 * sway, v.at.y + this.look.y * 0.04 * sway, v.at.z), dt ? 1 - Math.exp(-3.4 * dt) : 1);
+    else c.position.lerp(this.step.set(x + this.look.x * 0.2 * sway, y + this.look.y * 0.1 * sway, z), ease);
+    this.down = dt ? THREE.MathUtils.damp(this.down, v?.down ?? 0, 3.8, dt) : v?.down ?? 0;
+    const turn = this.held || v ? 0 : clamp((this.scrollGoal - this.scroll) * -0.05, -0.12, 0.12) + this.look.x * 0.03 * sway;
+    c.rotation.set(-this.look.y * 0.018 * sway - (this.held ? 0 : this.back * 0.03) - this.down, THREE.MathUtils.lerp(c.rotation.y, turn, ease), 0);
   }
   private step = new THREE.Vector3();
 
@@ -926,7 +1034,7 @@ export class AlbumWall {
     this.unshaded ||= shadows;
     if (this.unshaded && !(this.hanging && this.shaded)) { this.renderer.shadowMap.needsUpdate = true; this.unshaded = false; this.shaded = true; }
     else this.shaded = false;
-    this.extension?.update?.(dt);
+    for (const { it } of this.extensions) it.update?.(dt);
     this.dust.visible = !this.calm.matches && !this.held && this.mode !== "still";
     this.dust.position.set(this.scroll - 4.5, -2.5, 0.4);
     if (draw) { this.unseen?.(); this.renderer.render(this.scene, this.camera); }
@@ -960,7 +1068,8 @@ export class AlbumWall {
     const uniforms = lighting();
     const places = this.stacks.map((s) => [s, s.x, s.y] as const);
     const poses = this.stacks.flatMap((s) => s.sleeves).map((s) => [s.root, s.root.visible, s.root.position.clone(), s.root.quaternion.clone()] as const);
-    const away = [this.roomGroup, this.extensionRoot, this.dust].filter((o): o is THREE.Group => !!o && o.visible);
+    const papers = this.stacks.flatMap((s) => s.sleeves.map((sleeve) => sleeve.stuck));
+    const away = [this.roomGroup, ...this.extensions.map(({ root }) => root), ...papers, this.dust].filter((o): o is THREE.Group => !!o && o.visible);
     let blob: Promise<Blob>, set: Room | undefined;
     try {
       this.hover = -1;
