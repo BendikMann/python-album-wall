@@ -4,9 +4,10 @@ import { rng } from "../noise";
 import { shade } from "../scenery";
 import type { Layout, RoomStyle } from "../rooms";
 import { asTexture, uploadSlowly } from "../sleeve";
-import { atOnce, Kit, standard, white } from "../surfaces";
+import { Kit, standard, white, type Steps } from "../surfaces";
 import type { AlbumWall, Extension, Viewpoint } from "../wall";
 import type { Paper } from "./api";
+import { LETTERS, rowsOf, type Board } from "./board";
 import { colorOf, paintPage } from "./stationery";
 import { breath } from "./stuck";
 
@@ -26,15 +27,15 @@ export class Furniture implements Extension {
   letters: Paper[] = [];
   count = 0;
   rubbish: Paper[] = [];
-  private places?: Record<Thing, THREE.Vector3>;
+  private art?: { of: string; map: THREE.Texture };
 
   constructor(readonly thing: Thing, private wall: AlbumWall, private on: { mail(): void; letter(id: number): void; bin(): void }) {}
   width() { return 0; }
 
   build({ style, layout }: { style: RoomStyle; layout: Layout }) {
-    this.places = this.stand(style, layout);
+    const { mail, bin } = this.stand(style, layout);
     this.built = this.contents();
-    return this.thing === "mail" ? this.tray(this.places.mail, style.id === "bar" ? layout.space.floor : null, style.id) : this.basket(this.places.bin, style.id);
+    return this.thing === "mail" ? this.tray(mail, style.id === "bar" ? layout.space.floor : null, style.id) : this.basket(bin, style.id);
   }
 
   private contents() { return JSON.stringify(this.thing === "bin" ? this.rubbish.map((p) => p.id) : [this.owner, this.count, this.letters.map((l) => [l.id, l.opened])]); }
@@ -49,9 +50,8 @@ export class Furniture implements Extension {
   }
 
   /** Where to stand to look at one of them. */
-  viewpoint(): Viewpoint | null {
-    if (!this.places) return null;
-    const { thing } = this, down = thing === "mail" ? 0.72 : 1, look = this.places[thing].clone(), far = thing === "mail" ? this.wall.distanceFor(1.75, 1.5) : this.wall.distanceFor(1.7, 1.9);
+  viewpoint(): Viewpoint {
+    const { style, layout } = this.wall.standing, { thing } = this, down = thing === "mail" ? 0.72 : 1, look = this.stand(style, layout)[thing], far = thing === "mail" ? this.wall.distanceFor(1.75, 1.5) : this.wall.distanceFor(1.7, 1.9);
     look.y += thing === "mail" ? 0.05 : 0.6;
     return { at: look.add(new THREE.Vector3(0, Math.sin(down) * far, Math.cos(down) * far)), down };
   }
@@ -62,7 +62,7 @@ export class Furniture implements Extension {
     else this.on[this.thing]();
   }
 
-  private tray({ x, y, z }: THREE.Vector3, table: number | null, room: string) {
+  private *tray({ x, y, z }: THREE.Vector3, table: number | null, room: string): Steps<THREE.Object3D> {
     const kit = new Kit(), body = standard({ color: room === "loft" ? "#2a2c2e" : "#5b3820", roughness: 0.6 }, "scenery"), brass = standard({ color: "#b98a45", metalness: 0.9, roughness: 0.3 }, "scenery");
     if (table !== null) {
       shade(kit, x, table, z, 1.9, 1.9);
@@ -77,13 +77,13 @@ export class Furniture implements Extension {
       for (const s of [-1, 1]) { kit.box(body, 0.025, 0.1, d, { at: [(s * w) / 2, 0.04, 0] }, 0.006); kit.box(body, w, 0.1, 0.025, { at: [0, 0.04, (s * d) / 2] }, 0.006); }
       kit.box(brass, 0.2, 0.045, 0.012, { at: [0, 0.045, d / 2 + 0.018] }, 0.004);
     });
-    const group = new THREE.Group().add(atOnce(kit.done(false)));
+    const group = new THREE.Group().add(yield* kit.done(false));
 
     const shown = Math.min(this.count, MOST), below = Math.min(this.count - shown, 14), random = rng(41), paper = standard({ color: "#e9dcc0", roughness: 0.9 }, "scenery");
     const shape = () => new THREE.BoxGeometry(LETTER.w, 0.011, LETTER.h);
     // Unopened letters are on top. The pile isn't tidy, so that each one can be picked from it.
     const pile = [...this.letters].sort((a, b) => +b.opened - +a.opened || a.id - b.id).slice(-MOST);
-    const art = shown ? envelopes(this.owner, pile, shown) : null, printed = art && standard({ map: art, roughness: 0.85 }, "scenery");
+    const art = shown ? yield* this.envelopes(pile, shown) : null, printed = art && standard({ map: art, roughness: 0.85 }, "scenery");
     for (let i = 0; i < below + shown; i++) {
       const n = i - below, mesh = new THREE.Mesh(shape(), n < 0 ? paper : [paper, paper, printed!, paper, paper, paper]);
       if (n >= 0) { // each has its part of the picture on its top
@@ -96,11 +96,27 @@ export class Furniture implements Extension {
       mesh.rotation.y = (random() - 0.5) * (n < 0 ? 0.3 : 0.8);
       mesh.receiveShadow = true;
       group.add(mesh);
+      if (i % 4 === 3) yield;
     }
     return group;
   }
 
-  private basket({ x, y, z }: THREE.Vector3, room: string) {
+  /** The fronts of up to eight envelopes, two in a row. The same picture does for every setting. */
+  private *envelopes(letters: Paper[], count: number): Steps<THREE.Texture> {
+    const of = this.contents();
+    if (this.art?.of === of) return this.art.map;
+    const W = 384, H = 256, canvas = document.createElement("canvas"), g = pen(canvas), random = rng(3);
+    canvas.width = W * 2; canvas.height = H * 4;
+    for (let i = 0; i < count; i++) { g.save(); g.translate((i % 2) * W, Math.floor(i / 2) * H); envelope(g, this.owner, letters[i], W, H, random); g.restore(); yield; }
+    const map = asTexture(canvas), before = this.art?.map;
+    map.userData.shared = true;
+    yield () => uploadSlowly(map, breath, 128); // before anyone walks up to it
+    before?.dispose();
+    this.art = { of, map };
+    return map;
+  }
+
+  private *basket({ x, y, z }: THREE.Vector3, room: string): Steps<THREE.Object3D> {
     const kit = new Kit(), dark = standard({ color: room === "loft" ? "#33373a" : "#3a2a20", metalness: 0.3, roughness: 0.6, side: THREE.DoubleSide }, "scenery"), rim = standard({ color: "#a97f45", metalness: 0.9, roughness: 0.3 }, "scenery");
     const R = 0.46, r = 0.34, H = 1;
     shade(kit, x, y, z, 1.6, 1.6);
@@ -115,7 +131,7 @@ export class Furniture implements Extension {
         kit.add(colors.get(color)!, () => ball(paper.id), { at: [Math.cos(a) * out, up, Math.sin(a) * out], turn: [a, i, 0] });
       });
     });
-    return new THREE.Group().add(atOnce(kit.done(false)));
+    return new THREE.Group().add(yield* kit.done(false));
   }
 }
 
@@ -132,15 +148,6 @@ function ball(seed: number) {
   return shape;
 }
 
-/** The fronts of up to eight envelopes, two in a row. */
-function envelopes(owner: string, letters: Paper[], count: number) {
-  const W = 384, H = 256, canvas = document.createElement("canvas"), g = pen(canvas), random = rng(3);
-  canvas.width = W * 2; canvas.height = H * 4;
-  for (let i = 0; i < count; i++) { g.save(); g.translate((i % 2) * W, Math.floor(i / 2) * H); envelope(g, owner, letters[i], W, H, random); g.restore(); }
-  const texture = asTexture(canvas);
-  void uploadSlowly(texture, breath); // before anyone walks up to it
-  return texture;
-}
 export function envelope(g: CanvasRenderingContext2D, owner: string, letter: Pick<Paper, "by" | "look" | "opened"> | undefined, w: number, h: number, random = rng(5)) {
   g.save();
   g.beginPath(); g.rect(0, 0, w, h); g.clip();
@@ -165,27 +172,39 @@ export function envelope(g: CanvasRenderingContext2D, owner: string, letter: Pic
 }
 
 /** Letters that the owner pinned up for everyone. */
-export class Pinned implements Extension {
+export class Pinned {
   letters: Paper[] = [];
-  private wide = 0;
-  constructor(private open: (id: number) => void) {}
-  width() { return this.wide; }
+  private art = new Map<number, THREE.CanvasTexture>();
+  constructor(board: Board, open: (id: number) => void) {
+    board.fill = (height) => this.build(height);
+    board.open = (object) => { const { letter } = said(object); if (letter !== undefined) open(letter); };
+  }
 
-  build({ height }: { height: number }) {
-    const W = 0.74, H = 0.98, group = new THREE.Group(), { letters } = this;
-    const fit = Math.max(1, Math.floor((height + 0.5) / (H + 0.14))), columns = Math.ceil(letters.length / fit), rows = Math.ceil(letters.length / columns) || 1;
-    this.wide = columns ? columns * (W + 0.16) + 0.2 : 0;
+  /** Paints these letters, one in each frame, before they are hung. What it returns throws away the ones that are gone. */
+  async bring(letters: Paper[]) {
+    const gone = [...this.art].filter(([id]) => !letters.some((l) => l.id === id));
+    for (const letter of letters) if (!this.art.has(letter.id)) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480; canvas.height = Math.round((480 * LETTERS.h) / LETTERS.w);
+      paintPage(pen(canvas), letter, canvas.width, canvas.height);
+      const map = asTexture(canvas);
+      map.userData.shared = true;
+      this.art.set(letter.id, map);
+      await uploadSlowly(map, breath, 128);
+    }
+    return () => { for (const [id, map] of gone) if (!this.letters.some((l) => l.id === id)) { map.dispose(); this.art.delete(id); } };
+  }
+
+  private build(height: number) {
+    const { w: W, h: H, apart } = LETTERS, group = new THREE.Group(), { letters } = this, rows = rowsOf(letters.length, height);
     letters.forEach((letter, i) => {
       const column = Math.floor(i / rows), inColumn = Math.min(rows, letters.length - column * rows), random = rng(letter.id);
-      const canvas = document.createElement("canvas");
-      canvas.width = 480; canvas.height = Math.round((480 * H) / W);
       const shape = new THREE.PlaneGeometry(W, H, 6, 8), at = shape.getAttribute("position"), curl = 0.03 + random() * 0.03;
       for (let k = 0; k < at.count; k++) { const down = 0.5 - at.getY(k) / H; at.setZ(k, 0.012 + curl * down * down * (0.5 + (2 * at.getX(k) / W) ** 2)); }
       shape.computeVertexNormals();
-      paintPage(pen(canvas), letter, canvas.width, canvas.height);
-      const mesh = new THREE.Mesh(shape, standard({ map: asTexture(canvas), roughness: 0.9 }));
+      const mesh = new THREE.Mesh(shape, standard({ map: this.art.get(letter.id)!, roughness: 0.9 }));
       mesh.castShadow = mesh.receiveShadow = true;
-      mesh.position.set(W / 2 + column * (W + 0.16), ((inColumn - 1) / 2 - (i % rows)) * (H + 0.14) + 0.05, 0.03);
+      mesh.position.set(W / 2 + column * (W + apart.x), ((inColumn - 1) / 2 - (i % rows)) * (H + apart.y) + 0.05, 0.03);
       mesh.rotation.z = (random() - 0.5) * 0.09;
       const pin = new THREE.Mesh(new THREE.SphereGeometry(0.021, 16, 12), standard({ map: white(), color: "#2f6f62", roughness: 0.3 }));
       pin.position.set(0, H / 2 - 0.04, 0.03);
@@ -196,5 +215,4 @@ export class Pinned implements Extension {
     });
     return group;
   }
-  click(object: THREE.Object3D) { const { letter } = said(object); if (letter !== undefined) this.open(letter); }
 }

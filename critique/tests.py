@@ -159,9 +159,11 @@ class MailTests(CritiqueTestCase):
         self.assertTrue(self.change(self.owner, letter, opened=True)["opened"])
         self.assertNotIn("Secret words", str(self.room(None)))
         self.change(self.owner, letter, pinned=True)
+        self.assertEqual(self.client.get(f"/api/walls/{self.owner.username}/").json()["pinned_letters"], 1)
         self.assertEqual(self.ids(None), [letter["id"]])
         self.write(self.guest, on=letter["id"])
         self.change(self.owner, letter, pinned=False)
+        self.assertEqual(self.client.get(f"/api/walls/{self.owner.username}/").json()["pinned_letters"], 0)
         self.assertEqual(self.ids(None), [])
 
     def test_the_sender_cannot_reach_into_the_pile(self):

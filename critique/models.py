@@ -9,6 +9,10 @@ class PaperQuerySet(models.QuerySet):
         """What isn't in a bin, and isn't stuck to something that is."""
         return self.filter(binned_at=None).filter(Q(on=None) | Q(on__binned_at=None))
 
+    def pinned_letters(self, wall):
+        """The letters that hang on a wall."""
+        return self.filter(kind=Paper.LETTER, wall=wall, binned_at=None, pinned_at__isnull=False)
+
     def public(self):
         """What every visitor may read. Letters are private until the owner pins them up."""
         pinned = Q(pinned_at__isnull=False)

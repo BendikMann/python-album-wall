@@ -14,13 +14,26 @@ export interface Held { album: Album; place: number; count: number; next?: Album
 export interface Extension {
   /** Stands somewhere in the room, so x and y are the same as on the wall. It is built last, and `width` isn't used. */
   inRoom?: boolean;
-  /** Room it needs to the right of the stacks, in sleeves, when a sleeve is this many pixels on the page. */
-  width(sleeve: number): number;
-  /** Builds its objects, with x = 0 where that room begins. Called again when the setting or shape changes. */
-  build(space: { height: number; style: RoomStyle; layout: Layout }): THREE.Object3D;
+  /** Room it needs to the right of the stacks, in sleeves, when a sleeve is this many pixels on the page and the wall is this high. */
+  width(sleeve: number, height: number): number;
+  /**
+   * Builds its objects, with x = 0 where that room begins. Called again when the shape of the wall changes. Something that
+   * stands in the room is built once for each setting, in small steps, so that nobody notices.
+   */
+  build(space: { height: number; style: RoomStyle; layout: Layout }): THREE.Object3D | Steps<THREE.Object3D>;
   /** A click on one of its objects. */
   click(object: THREE.Object3D): void;
   update?(dt: number): void;
+}
+interface Extended {
+  it: Extension;
+  /** What is on show now. */
+  root?: THREE.Object3D;
+  /** What it built, by setting if it stands in the room, and for which plan. */
+  made: Map<string, { plan: string; root: THREE.Object3D }>;
+  /** To be thrown away once something newer is on show. */
+  old?: THREE.Object3D[];
+  turn?: number;
 }
 /** What happens to the papers that are stuck to an album in someone's hands. A paper is known by its number. */
 export interface Papers {
@@ -73,7 +86,7 @@ export class AlbumWall {
   private key = new THREE.DirectionalLight();
   private style: RoomStyle = styles[0];
   private layout!: Layout;
-  private extensions: { it: Extension; root?: THREE.Object3D }[] = [];
+  private extensions: Extended[] = [];
   papers?: Papers;
   private viewpoint: Viewpoint | null = null;
   private down = 0;
@@ -346,7 +359,9 @@ export class AlbumWall {
     }
   }
   private roomFor(style: RoomStyle, layout: Layout) {
-    const built = this.rooms.get(style.id) ?? this.furnish(style, layout);
+    const longer = this.longer?.plan === JSON.stringify(layout) ? this.longer : undefined;
+    this.longer = undefined;
+    const built = this.rooms.get(style.id) ?? longer ?? this.furnish(style, layout);
     this.rooms.set(style.id, built);
     return built;
   }
@@ -368,14 +383,17 @@ export class AlbumWall {
       return (this.busy = true);
     };
     for (const style of styles) {
-      if (style === this.style || this.rooms.has(style.id)) continue;
-      if (!(await quiet())) return;
-      this.mirror(style);
-      const built = await bitByBit(this.building(style, this.plan(style, this.stacks)), quiet);
-      if (!built) return;
-      this.rooms.set(style.id, built);
-      await this.warm(built);
-      for (const part of meshesIn(built.group)) { if (!(await quiet())) return; await this.glimpse(built, part); }
+      if (style === this.style) continue;
+      if (!this.rooms.has(style.id)) {
+        if (!(await quiet())) return;
+        this.mirror(style);
+        const built = await bitByBit(this.building(style, this.plan(style, this.stacks)), quiet);
+        if (!built) return;
+        this.rooms.set(style.id, built);
+        await this.warm(built);
+        for (const part of meshesIn(built.group)) { if (!(await quiet())) return; await this.glimpse(built, part); }
+      }
+      for (const one of this.extensions) if (one.it.inRoom && !(await this.make(one, style, quiet))) return;
     }
     this.busy = false;
   }
@@ -410,7 +428,7 @@ export class AlbumWall {
   }
 
   /** Works out where everything goes in a room, column by column. */
-  private plan(style: RoomStyle, stacks: Stack3D[], rows = this.rows(style, stacks.length), beside = this.beside(this.sleeveSize(style, rows))): Layout {
+  private plan(style: RoomStyle, stacks: Stack3D[], rows = this.rows(style, stacks.length), beside = this.beside(this.sleeveSize(style, rows), rows)): Layout {
     const columns = Math.max(style.leastColumns, Math.ceil(stacks.length / rows));
     const ledges = Array.from({ length: rows }, (_, r) => ((rows - 1) / 2 - r) * style.pitchY - 0.5);
     const right = Math.max(0, columns - 1) * PITCH, { before, after, below, above } = style.around;
@@ -429,38 +447,94 @@ export class AlbumWall {
   }
 
   /** Adds something else to the room, side by side past the newest stack. Asked again, it makes the room for it anew. */
-  extend(extension: Extension) {
-    if (!this.extensions.some(({ it }) => it === extension)) this.extensions.push({ it: extension });
+  async extend(extension: Extension) {
+    let one = this.extensions.find(({ it }) => it === extension);
+    if (!one) this.extensions.push((one = { it: extension, made: new Map() }));
     if (!this.roomGroup) return; // start() places it
-    this.arrange(); // the room may have to be longer
-    this.resize();
+    if (extension.inRoom) return this.rebuild(extension);
+    this.forget(one);
+    this.placeExtensions(false); // now it knows how much room it needs
+    this.stir();
+    // The room may have to be longer. Until that one is ready, the old one stays.
+    const turn = ++this.growing, { style } = this, plan = () => this.plan(style, this.stacks), wanted = JSON.stringify(plan()), current = () => turn === this.growing && style === this.style && wanted === JSON.stringify(plan());
+    if (wanted !== this.rooms.get(style.id)?.plan) {
+      const quiet = async () => { do await breath(); while (current() && this.held); return current(); };
+      const built = await bitByBit(this.building(style, plan()), quiet);
+      if (!built) return;
+      await this.warm(built);
+      for (const part of meshesIn(built.group)) { if (!(await quiet())) return disposeRoom(built.group); await this.glimpse(built, part); }
+      if (!current()) return disposeRoom(built.group);
+      this.longer = built;
+    }
+    this.arrange();
+    this.limit();
   }
-  /** Builds one that stands in the room again, because it changed. */
-  rebuild(extension: Extension) {
+  private growing = 0;
+  private longer?: Room;
+  /** Builds one that stands in the room again, because it changed. The old one stays until the new one is ready. */
+  async rebuild(extension: Extension) {
     const one = this.extensions.find(({ it }) => it === extension);
     if (!one || !this.roomGroup) return;
-    this.placeExtension(one, 0);
-    this.renderer.shadowMap.needsUpdate = true;
-    this.stir();
+    this.forget(one);
+    this.preparing++; // what is being built for the other settings is out of date too
+    await this.placeInRoom(one);
+    void this.prepare();
   }
   private placeExtensions(inRoom: boolean) {
     let x = this.layout.right + BESIDE;
     for (const one of this.extensions) if (!!one.it.inRoom === inRoom) {
-      this.placeExtension(one, inRoom ? 0 : x);
-      if (!inRoom) x += one.it.width(this.sleeveSize());
+      if (inRoom) { void this.placeInRoom(one); continue; }
+      const height = this.layout.ledges.length * PITCH, plan = `${height} ${this.contents.owner.username}`;
+      let made = one.made.get("");
+      if (made?.plan !== plan) { this.forget(one); one.made.set("", (made = { plan, root: one.it.build({ height, style: this.style, layout: this.layout }) as THREE.Object3D })); }
+      made.root.position.x = x;
+      this.showExtension(one, made.root);
+      x += one.it.width(this.sleeveSize(), height);
     }
   }
-  private placeExtension(one: { it: Extension; root?: THREE.Object3D }, x: number) {
-    if (one.root) { this.scene.remove(one.root); disposeRoom(one.root); }
-    one.root = one.it.build({ height: this.layout.ledges.length * PITCH, style: this.style, layout: this.layout });
-    one.root.position.x = x;
-    one.root.visible = this.mode === "wall";
-    this.scene.add(one.root);
+  private showExtension(one: Extended, root: THREE.Object3D) {
+    if (one.root && one.root !== root) this.scene.remove(one.root);
+    this.scene.add(root);
+    one.root = root;
+    root.visible = this.mode === "wall";
+    for (const old of one.old ?? []) if (old !== root) disposeRoom(old);
+    one.old = [];
   }
+  /** What it built is out of date, but is shown until there is something newer. */
+  private forget(one: Extended) {
+    (one.old ??= []).push(...[...one.made.values()].map(({ root }) => root));
+    one.made.clear();
+  }
+  private async placeInRoom(one: Extended) {
+    const { style } = this, turn = (one.turn = (one.turn ?? 0) + 1);
+    const plan = JSON.stringify(this.layout), had = one.made.get(style.id);
+    if (had?.plan !== plan && one.root && !one.old?.includes(one.root)) { this.scene.remove(one.root); one.root = undefined; } // it stands in another room
+    const root = await this.make(one, style, async () => { await breath(); return turn === one.turn; });
+    if (!root || turn !== one.turn || style !== this.style) return;
+    this.showExtension(one, root);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.stir();
+  }
+  /** Builds one for a setting, unless that was done already. */
+  private make(one: Extended, style: RoomStyle, quiet: () => Promise<boolean>): THREE.Object3D | Promise<THREE.Object3D | undefined> {
+    const layout = style === this.style ? this.layout : this.plan(style, this.stacks), plan = JSON.stringify(layout), had = one.made.get(style.id);
+    if (had?.plan === plan) return had.root;
+    const made = one.it.build({ height: layout.ledges.length * PITCH, style, layout }), { made: all } = one;
+    if (made instanceof THREE.Object3D) { all.set(style.id, { plan, root: made }); return made; }
+    return bitByBit(made, quiet).then((root) => {
+      if (!root) return undefined;
+      const before = one.made.get(style.id);
+      if (before) (one.old ??= []).push(before.root);
+      one.made.set(style.id, { plan, root });
+      return root;
+    });
+  }
+  /** The setting on show and where everything is in it. */
+  get standing() { return { style: this.style, layout: this.layout }; }
   /** How far beyond the newest stack the wall goes on, for what hangs there. */
-  private beside(sleeve = this.sleeveSize()) {
+  private beside(sleeve = this.sleeveSize(), rows = this.layout.ledges.length) {
     const there = this.extensions.filter(({ it }) => !it.inRoom);
-    return there.length ? there.reduce((sum, { it }) => sum + it.width(sleeve), BESIDE) : 0;
+    return there.length ? there.reduce((sum, { it }) => sum + it.width(sleeve, rows * PITCH), BESIDE) : 0;
   }
 
   /** From how far away something this large fills the view. */
@@ -484,6 +558,10 @@ export class AlbumWall {
     this.camera.updateProjectionMatrix();
     setCloseUp(Math.min(w, h) * this.renderer.getPixelRatio());
     if (first || wasPortrait !== this.camera.aspect < 1) this.arrange();
+    this.limit();
+  }
+  /** How far someone can walk. */
+  private limit() {
     const half = this.wallDistance() * TAN * this.camera.aspect;
     const low = this.layout.left - 0.95 + half, high = this.layout.right + ((this.mode === "wall" && this.beside()) || BESIDE) - half;
     const mid = (low + high) / 2;

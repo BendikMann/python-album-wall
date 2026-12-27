@@ -75,9 +75,9 @@ async function uploadStrips(prints: Sheet[] | ImageBitmap[], size: number) {
   return whole;
 }
 
-/** The same for a picture that things use already. `pause` waits for the next frame. */
-export async function uploadSlowly(texture: THREE.Texture, pause: () => Promise<unknown>) {
-  const { image } = texture as THREE.CanvasTexture, { source } = texture, TALL = 256;
+/** The same for a picture that things use already. `pause` waits for the next frame, and each time a strip this tall is sent. */
+export async function uploadSlowly(texture: THREE.Texture, pause: () => Promise<unknown>, TALL = 256) {
+  const { image } = texture as THREE.CanvasTexture, { source } = texture;
   if (!renderer || (renderer.properties.get(texture) as { __version?: number }).__version === texture.version) return;
   await pause();
   if (!(image instanceof HTMLCanvasElement) || image.height <= TALL) return renderer.initTexture(texture);

@@ -152,7 +152,7 @@ def _fish_out(paper, person):
         raise RefusedError("That isn't in your bin.", 404)
     if paper.on and paper.on.binned_at:
         raise RefusedError("The page it was stuck to is in the bin too. Fish that out first.", 409)
-    if paper.kind == Paper.LETTER and paper.pinned_at and _pinned(paper.wall).count() >= PINNED:
+    if paper.kind == Paper.LETTER and paper.pinned_at and Paper.objects.pinned_letters(paper.wall).count() >= PINNED:
         paper.pinned_at = None  # its place on the wall was taken, so it goes back on the pile
         paper.save(update_fields=["pinned_at"])
     paper.binned_at = paper.binned_by = None
@@ -160,12 +160,8 @@ def _fish_out(paper, person):
         _replace_reviews(paper)
 
 
-def _pinned(wall):
-    return Paper.objects.filter(kind=Paper.LETTER, wall=wall, binned_at=None, pinned_at__isnull=False)
-
-
 def _pin(letter, up):
-    if up and not letter.pinned_at and _pinned(letter.wall).count() >= PINNED:
+    if up and not letter.pinned_at and Paper.objects.pinned_letters(letter.wall).count() >= PINNED:
         raise RefusedError(f"The wall has room for {PINNED} letters. Take one down first.", 409)
     letter.pinned_at = (letter.pinned_at or timezone.now()) if up else None
     letter.opened_at = letter.opened_at or timezone.now()

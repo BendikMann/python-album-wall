@@ -7,6 +7,7 @@ from chronology import cover_design
 from chronology.album_loader import get_albums
 from chronology.cover_art import FACES
 from chronology.models import Album, FavoriteAlbum, Wall
+from critique.models import Paper
 
 
 class UndatedAlbumError(Exception):
@@ -58,6 +59,7 @@ def wall_as_json(owner, viewer):
             for year, stack in stacks
         ],
         "unplaced": len(unplaced),
+        "pinned_letters": Paper.objects.pinned_letters(owner).count(),
     }
 
 

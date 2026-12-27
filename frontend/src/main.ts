@@ -6,6 +6,7 @@ import { Postcards } from "./postcards";
 import { styles } from "./rooms";
 import { sharing } from "./share";
 import type { Critique } from "./critique";
+import { Board } from "./critique/board";
 import { AlbumWall, type Held, type Mode } from "./wall";
 import { Welcome } from "./welcome";
 
@@ -250,7 +251,8 @@ async function start() {
     history.replaceState({ username: data.owner.username }, "");
     addEventListener("popstate", (e) => { if (e.state?.username && e.state.username !== wall.contents.owner.username) visit(e.state.username, false).catch(() => location.reload()); });
   }
-  if (src) wall.extend(new Postcards(wall, visit));
+  const board = new Board(wall);
+  if (src) for (const beside of [new Postcards(wall, visit), board]) wall.extend(beside);
   Object.assign(window, { albumWall: wall, visitWall: visit });
   await hung;
   page.classList.add("hung");
@@ -261,6 +263,7 @@ async function start() {
   if (src && !alwaysOn) {
     const { begin } = await import("./critique");
     critique = await begin(wall, {
+      board,
       visit: (username, album) => visit(username).then(() => { if (album) wall.open(album); }).catch(() => location.assign(`/users/${encodeURIComponent(username)}/${album ? `?record=${album}` : ""}`)),
       me: host.dataset.name ?? null, join: join ?? "/",
     });

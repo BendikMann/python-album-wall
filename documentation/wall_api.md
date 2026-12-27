@@ -57,7 +57,8 @@ The wall is drawn from JSON. Fields may be added later, so ignore ones you don't
       ]
     }
   ],
-  "unplaced": 0
+  "unplaced": 0,
+  "pinned_letters": 2
 }
 ```
 
@@ -72,3 +73,4 @@ The wall is drawn from JSON. Fields may be added later, so ignore ones you don't
 - **`palette`** comes from the front cover. Use it for the spine, disc labels and anything else without art.
 - **`complete`** is false while details and scans are still being fetched. Everything can already be drawn. Ask for the wall again after some seconds to get the rest. Image addresses change when the image does.
 - **`unplaced`** counts albums that aren't in a stack yet, because their year is not known yet. While it is more than 0, ask again after some seconds.
+- **`pinned_letters`** counts the letters that hang beside the records, so that there is room for them before they arrive. [critique.md](critique.md) has the letters themselves.

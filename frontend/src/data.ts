@@ -68,6 +68,8 @@ export interface Wall {
   setting: string | null;
   stacks: Stack[];
   unplaced: number;
+  /** How many letters hang beside the records. Missing on invented walls. */
+  pinned_letters?: number;
 }
 
 /** Saves the owner's choice of room. */

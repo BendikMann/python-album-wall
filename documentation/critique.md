@@ -74,7 +74,7 @@ thing, are at the top of `critique/papers.py`.
 | `critique/house.py` | The critics |
 | `frontend/src/critique/index.ts` | What happens when, from a tap to the server |
 | `frontend/src/critique/stuck.ts` | Notes on covers, and pages that stick out of sleeves |
-| `frontend/src/critique/room.ts` | The mail tray, the bin and pinned letters |
+| `frontend/src/critique/room.ts`, `board.ts` | The mail tray, the bin and pinned letters |
 | `frontend/src/critique/hands.ts` | Carrying, turning, crumpling and throwing paper |
 | `frontend/src/critique/desk.ts`, `write.ts` | Reading and writing, over the wall |
 | `frontend/src/critique/stationery.ts` | What papers, pens and handwriting look like |

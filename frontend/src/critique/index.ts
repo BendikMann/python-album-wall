@@ -2,6 +2,7 @@ import "./critique.css";
 import type { Album } from "../data";
 import type { AlbumWall, Held } from "../wall";
 import { change, load, send, takeOut, type Critique as Everything, type Draft, type Elsewhere, type Paper, type Spot } from "./api";
+import type { Board } from "./board";
 import { Desk, noteWidth, type Action, type Leaf } from "./desk";
 import { busy, carry, crush, el, place, type Target } from "./hands";
 import { Furniture, Pinned } from "./room";
@@ -12,6 +13,7 @@ import { finished, type Unfinished } from "./write";
 /** What people and house critics think of this wall. documentation/critique.md describes how it works. */
 
 interface Around {
+  board: Board;
   /** Goes to someone's wall, and takes an album down there. */
   visit(username: string, album?: number): void;
   /** The name of whoever is looking, if they are logged in. */
@@ -43,7 +45,7 @@ export class Critique {
     const on = { mail: () => this.goTo("mail"), letter: (id: number) => this.open(id), bin: () => (wall.looksClosely ? this.rummage() : this.goTo("bin")) };
     this.furniture = { mail: new Furniture("mail", wall, on), bin: new Furniture("bin", wall, on) };
     this.furniture.mail.update = (dt) => this.stuck.update(dt);
-    this.pinned = new Pinned((id) => this.open(id));
+    this.pinned = new Pinned(around.board, (id) => this.open(id));
     wall.papers = { tap: (id) => (id === PAGES ? this.lookInside() : this.tapNote(id)), grab: (id, e) => this.grab(id, e) };
     document.body.append(this.near, this.status);
     this.desk.onNote = (note) => this.readNote(note, true);
@@ -63,9 +65,7 @@ export class Critique {
 
   async begin() {
     await loadHands();
-    this.wall.extend(this.furniture.mail);
-    this.wall.extend(this.furniture.bin);
-    await this.fetch();
+    await this.fetch(0, true);
     for (const id of ["mail", "bin"]) byId(id).hidden = false;
     if (this.holding) this.held(this.holding);
   }
@@ -81,7 +81,7 @@ export class Critique {
     void this.fetch(moved ? 0 : 2500);
   }
 
-  private async fetch(wait = 0) {
+  private async fetch(wait = 0, first = false) {
     const turn = ++this.turn;
     if (wait) await new Promise((r) => setTimeout(r, wait));
     if (turn !== this.turn) return;
@@ -89,7 +89,8 @@ export class Critique {
     if (turn !== this.turn || !all || this.wall.contents.owner.username !== username) return;
     this.all = all;
     this.known ||= `${username} ${this.wall.contents.stacks.flatMap((s) => s.albums.map((a) => a.id)).sort().join()}`;
-    await this.furnish();
+    const furnished = this.furnish();
+    if (!first) await furnished; // the buttons don't have to wait for it
   }
 
   // ---- Showing everything where it is ---------------------------------------------------------
@@ -107,20 +108,17 @@ export class Critique {
 
   private async furnish(only?: "room" | "albums") {
     if (only !== "albums") {
-      for (const it of Object.values(this.furniture)) {
-        Object.assign(it, { owner: this.owner, letters: this.all.mail.letters, count: this.all.mail.count, rubbish: this.all.bin });
-        if (it.isOld) this.wall.rebuild(it);
-      }
-      const letters = this.all.papers.filter((p) => p.kind === "letter"), before = this.pinned.letters.map((l) => l.id).join();
-      this.pinned.letters = letters;
-      if (letters.map((l) => l.id).join() !== before) this.wall.extend(this.pinned);
+      for (const it of Object.values(this.furniture)) Object.assign(it, { owner: this.owner, letters: this.all.mail.letters, count: this.all.mail.count, rubbish: this.all.bin });
       const sealed = this.all.mail.letters.filter((l) => !l.opened).length;
       byId("mail").textContent = this.mine ? (sealed ? `Mail (${sealed} new)` : "Mail") : "Leave a letter";
       byId("bin").textContent = this.all.bin.length ? `Bin (${this.all.bin.length})` : "Bin";
       if (!this.near.hidden) this.goTo(this.near.dataset.at as "mail" | "bin");
     }
     if (this.holding) this.held(this.holding);
-    if (only === "room") return;
+    if (only !== "room") await this.hang();
+    if (only !== "albums") await this.stand();
+  }
+  private async hang() {
     const notes = new Map<number, Paper[]>(), pages = new Map<number, Page[]>();
     for (const p of this.all.papers) if (p.kind === "note" && p.album !== null && p.on === null) notes.set(p.album, [...(notes.get(p.album) ?? []), p]);
     for (const album of this.albums()) {
@@ -129,6 +127,21 @@ export class Critique {
     }
     await this.stuck.hang(notes, pages);
   }
+
+  /** The mail, the bin and what is pinned up. One after the other, so that there is little to do in each frame. */
+  private async stand() {
+    for (const it of Object.values(this.furniture)) if (it.isOld) await this.wall.extend(it);
+    const letters = this.all.papers.filter((p) => p.kind === "letter"), now = letters.map((l) => l.id).join();
+    if (now === this.pinning) return;
+    this.pinning = now;
+    const tidy = await this.pinned.bring(letters);
+    if (now !== this.pinning) return;
+    this.pinned.letters = letters;
+    this.wall.contents.pinned_letters = letters.length;
+    await this.wall.extend(this.around.board);
+    tidy();
+  }
+  private pinning = "";
 
   held(held: Held | null) {
     this.holding = held;
@@ -412,9 +425,7 @@ export class Critique {
   // ---- In the room ----------------------------------------------------------------------------
 
   private goTo(thing: "mail" | "bin") {
-    const viewpoint = this.furniture[thing].viewpoint();
-    if (!viewpoint) return;
-    this.wall.approach(viewpoint);
+    this.wall.approach(this.furniture[thing].viewpoint());
     document.body.classList.add("up-close");
     const { letters, count } = this.all.mail, sealed = letters.filter((l) => !l.opened).length, buttons: Action[] = [];
     let words: string;

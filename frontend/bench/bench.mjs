@@ -221,7 +221,7 @@ for (const room of rooms) {
   let { page, slow, watch } = await open(`#${room}`);
   const rows = [];
   await page.waitForFunction(() => document.body.classList.contains("hung"), null, { timeout: 90000, polling: 200 });
-  long = await page.evaluate(() => JSON.stringify(manyRecords()));
+  long = await page.evaluate(() => JSON.stringify({ ...manyRecords(), pinned_letters: 3 }));
   const play = (n) => page.evaluate(async (n) => {
     const { name, frames, start } = [...plays, ...cratePlays, ...critiquePlays][n];
     phone.frames.length = 0;
@@ -284,8 +284,10 @@ for (const room of rooms) {
   // From here on it is someone's own wall, with everything that people stuck on it and left there.
   await page.close();
   ({ page, slow, watch } = await open(`wall#${room}`));
-  await page.waitForFunction(() => document.body.classList.contains("hung") && !document.getElementById("mail").hidden && !albumWall.hanging && albumWall.rooms.size === 3, null, { timeout: 90000, polling: 200 });
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => document.body.classList.contains("hung") && !document.getElementById("mail").hidden, null, { timeout: 90000, polling: 200 });
+  await page.waitForTimeout(4000); // the papers come after the records, and may make the rooms longer
+  await page.waitForFunction(() => !albumWall.hanging && !albumWall.busy && albumWall.rooms.size === 3, null, { timeout: 90000, polling: 200 });
+  await page.waitForTimeout(1000);
   // Every play runs three times, because now and then this computer is busy with something else, and up to seven times
   // when something seems to miss the goal. The middle result counts, so a frame that is always late still shows.
   const [first, count] = await page.evaluate(() => [plays.length, plays.length + cratePlays.length + critiquePlays.length]), rounds = [];

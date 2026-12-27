@@ -89,7 +89,7 @@ class Scrapbook {
     if (!this.behind) return;
     this.behind = false;
     this.texture.needsUpdate = true;
-    await uploadSlowly(this.texture, breath);
+    await uploadSlowly(this.texture, breath, 128);
   }
   /** Where something is in the picture. A page can show only its upper part. */
   uv(key: string, w: number, h: number, part = 1): Piece["uv"] | null {
@@ -139,22 +139,25 @@ export class Stuck {
     if (!old || wanted.size > old.room) this.small = new Scrapbook(Math.max(5, Math.ceil(Math.sqrt(wanted.size * 1.25))) ** 2, wanted.size > 256 ? CELL / 2 : CELL); // with room for a few more
     await this.small!.fill(wanted, current);
     if (!current()) { if (old !== this.small) old?.dispose(); return; }
+    let dressed = 0;
     for (const sleeve of this.wall.stacks.flatMap((s) => s.sleeves)) {
-      if (sleeve.album.id === this.inHand) continue;
-      this.dress(sleeve);
+      if (sleeve.album.id === this.inHand || !this.dress(sleeve) || ++dressed % 4) continue;
+      await breath();
+      if (!current()) { if (old !== this.small) old?.dispose(); return; }
     }
     if (old !== this.small) old?.dispose();
     this.wall.touched();
     if (this.inHand !== null) await this.closeUp();
   }
 
-  /** Puts the small papers on a sleeve, if they aren't there already. */
+  /** Puts the small papers on a sleeve. Returns false if they were there already. */
   private dress(sleeve: Sleeve) {
     const { id } = sleeve.album, now = sleeve.place || !this.small ? "" : JSON.stringify([this.small.texture.id,
       (this.notes.get(id) ?? []).map((n) => [keyOf(n), n.spot]), (this.pages.get(id) ?? []).map(({ paper }) => paper.look.paper)]);
-    if (this.had.get(sleeve) === now) return;
+    if ((this.had.get(sleeve) ?? "") === now) return false;
     this.had.set(sleeve, now);
     sleeve.stick(now ? this.build(id, this.small!, false) : undefined);
+    return true;
   }
 
   /** Builds the papers of one album from a picture that has them. */
