@@ -201,12 +201,14 @@ export function paintPage(g: G, page: Pick<Paper, "text" | "title" | "look" | "d
   g.fillStyle = inkOf(page.look.pen); g.textBaseline = "alphabetic";
   if (page.title) { g.font = `${w * 0.07}px "Serif", serif`; for (const row of wrap(g, page.title, w - side * 2).slice(0, 3)) { g.fillText(row, side, y); y += w * 0.08; } y += w * 0.02; }
   const foot = page.doodle.length ? h - w * 0.42 : h - w * 0.14;
+  const text = page.text.slice(0, 2500), least = w * 0.034; // more than that never fits
   let px = w * 0.075 * hand.size, rows: string[];
   for (;;) {
     g.font = `${px}px ${fontOf(page.look.hand)}`;
-    rows = wrap(g, page.text, w - side * 2);
-    if (y + rows.length * px * hand.line < foot || px < w * 0.034) break;
-    px *= 0.93;
+    rows = wrap(g, text, w - side * 2);
+    const high = rows.length * px * hand.line;
+    if (y + high < foot || px <= least) break;
+    px = Math.max(least, px * Math.min(0.93, Math.sqrt((foot - y) / high))); // smaller letters also need fewer rows
   }
   const room = Math.floor((foot - y) / (px * hand.line));
   if (rows.length > room) rows = [...rows.slice(0, room - 1), "…"];

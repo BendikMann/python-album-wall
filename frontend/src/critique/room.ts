@@ -3,22 +3,24 @@ import { face, pen } from "../canvas";
 import { rng } from "../noise";
 import { shade } from "../scenery";
 import type { Layout, RoomStyle } from "../rooms";
-import { asTexture } from "../sleeve";
+import { asTexture, uploadSlowly } from "../sleeve";
 import { atOnce, Kit, standard, white } from "../surfaces";
 import type { AlbumWall, Extension, Viewpoint } from "../wall";
 import type { Paper } from "./api";
 import { colorOf, paintPage } from "./stationery";
+import { breath } from "./stuck";
 
 /** The mail tray and the bin, which stand in the room, and the letters that are pinned to the wall. */
 
 const LETTER = { w: 0.66, h: 0.44 }, MOST = 8; // the letters on top of the pile are drawn one by one
 type Thing = "mail" | "bin";
 
-const said = (object: THREE.Object3D | null) => { for (let o = object; o; o = o.parent) if (o.userData.critique) return o.userData.critique as { thing?: Thing; letter?: number }; return {}; };
+const said = (object: THREE.Object3D | null) => { for (let o = object; o; o = o.parent) if (o.userData.critique) return o.userData.critique as { letter?: number }; return {}; };
 
 export class Furniture implements Extension {
   readonly inRoom = true;
   update?: (dt: number) => void;
+  private built = "";
   owner = "";
   /** Only its owner gets to see the letters. Everyone else sees how many there are. */
   letters: Paper[] = [];
@@ -26,15 +28,18 @@ export class Furniture implements Extension {
   rubbish: Paper[] = [];
   private places?: Record<Thing, THREE.Vector3>;
 
-  constructor(private wall: AlbumWall, private on: { mail(): void; letter(id: number): void; bin(): void }) {}
+  constructor(readonly thing: Thing, private wall: AlbumWall, private on: { mail(): void; letter(id: number): void; bin(): void }) {}
   width() { return 0; }
 
   build({ style, layout }: { style: RoomStyle; layout: Layout }) {
     this.places = this.stand(style, layout);
-    const { mail, bin } = this.places, group = new THREE.Group();
-    group.add(this.tray(mail, style.id === "bar" ? layout.space.floor : null, style.id), this.basket(bin, style.id));
-    return group;
+    this.built = this.contents();
+    return this.thing === "mail" ? this.tray(this.places.mail, style.id === "bar" ? layout.space.floor : null, style.id) : this.basket(this.places.bin, style.id);
   }
+
+  private contents() { return JSON.stringify(this.thing === "bin" ? this.rubbish.map((p) => p.id) : [this.owner, this.count, this.letters.map((l) => [l.id, l.opened])]); }
+  /** Whether it shows something else than what is in it now. */
+  get isOld() { return this.built !== this.contents(); }
 
   /** On the cabinet beside the speaker, or on a small table where there is no cabinet. */
   private stand(style: RoomStyle, { space, left, right }: Layout): Record<Thing, THREE.Vector3> {
@@ -44,18 +49,17 @@ export class Furniture implements Extension {
   }
 
   /** Where to stand to look at one of them. */
-  viewpoint(thing: Thing): Viewpoint | null {
+  viewpoint(): Viewpoint | null {
     if (!this.places) return null;
-    const down = thing === "mail" ? 0.72 : 1, look = this.places[thing].clone(), far = thing === "mail" ? this.wall.distanceFor(1.75, 1.5) : this.wall.distanceFor(1.7, 1.9);
+    const { thing } = this, down = thing === "mail" ? 0.72 : 1, look = this.places[thing].clone(), far = thing === "mail" ? this.wall.distanceFor(1.75, 1.5) : this.wall.distanceFor(1.7, 1.9);
     look.y += thing === "mail" ? 0.05 : 0.6;
     return { at: look.add(new THREE.Vector3(0, Math.sin(down) * far, Math.cos(down) * far)), down };
   }
 
   click(object: THREE.Object3D) {
-    const { thing, letter } = said(object);
+    const { letter } = said(object);
     if (letter !== undefined && this.wall.looksClosely) this.on.letter(letter);
-    else if (thing === "bin") this.on.bin();
-    else this.on.mail();
+    else this.on[this.thing]();
   }
 
   private tray({ x, y, z }: THREE.Vector3, table: number | null, room: string) {
@@ -74,7 +78,6 @@ export class Furniture implements Extension {
       kit.box(brass, 0.2, 0.045, 0.012, { at: [0, 0.045, d / 2 + 0.018] }, 0.004);
     });
     const group = new THREE.Group().add(atOnce(kit.done(false)));
-    group.userData.critique = { thing: "mail" };
 
     const shown = Math.min(this.count, MOST), below = Math.min(this.count - shown, 14), random = rng(41), paper = standard({ color: "#e9dcc0", roughness: 0.9 }, "scenery");
     const shape = () => new THREE.BoxGeometry(LETTER.w, 0.011, LETTER.h);
@@ -112,15 +115,13 @@ export class Furniture implements Extension {
         kit.add(colors.get(color)!, () => ball(paper.id), { at: [Math.cos(a) * out, up, Math.sin(a) * out], turn: [a, i, 0] });
       });
     });
-    const group = new THREE.Group().add(atOnce(kit.done(false)));
-    group.userData.critique = { thing: "bin" };
-    return group;
+    return new THREE.Group().add(atOnce(kit.done(false)));
   }
 }
 
 /** A crushed paper. */
 function ball(seed: number) {
-  const shape = new THREE.IcosahedronGeometry(0.15, 2), at = shape.getAttribute("position"), v = new THREE.Vector3();
+  const shape = new THREE.IcosahedronGeometry(0.15, 1), at = shape.getAttribute("position"), v = new THREE.Vector3();
   for (let i = 0; i < at.count; i++) { // corners that are shared stay together, because they get the same number
     v.fromBufferAttribute(at, i);
     const n = Math.sin(v.x * 91.7 + v.y * 57.3 + v.z * 33.1 + seed) * 43758.5;
@@ -136,7 +137,9 @@ function envelopes(owner: string, letters: Paper[], count: number) {
   const W = 384, H = 256, canvas = document.createElement("canvas"), g = pen(canvas), random = rng(3);
   canvas.width = W * 2; canvas.height = H * 4;
   for (let i = 0; i < count; i++) { g.save(); g.translate((i % 2) * W, Math.floor(i / 2) * H); envelope(g, owner, letters[i], W, H, random); g.restore(); }
-  return asTexture(canvas);
+  const texture = asTexture(canvas);
+  void uploadSlowly(texture, breath); // before anyone walks up to it
+  return texture;
 }
 export function envelope(g: CanvasRenderingContext2D, owner: string, letter: Pick<Paper, "by" | "look" | "opened"> | undefined, w: number, h: number, random = rng(5)) {
   g.save();

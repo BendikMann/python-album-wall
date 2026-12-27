@@ -29,7 +29,7 @@ export class Critique {
   private all: Everything = nothing;
   private desk = new Desk();
   private stuck: Stuck;
-  private furniture: Furniture;
+  private furniture: Record<"mail" | "bin", Furniture>;
   private pinned: Pinned;
   private holding: Held | null = null;
   private turn = 0;
@@ -40,8 +40,9 @@ export class Critique {
 
   constructor(private wall: AlbumWall, private around: Around) {
     this.stuck = new Stuck(wall);
-    this.furniture = new Furniture(wall, { mail: () => this.goTo("mail"), letter: (id) => this.open(id), bin: () => (wall.looksClosely ? this.rummage() : this.goTo("bin")) });
-    this.furniture.update = (dt) => this.stuck.update(dt);
+    const on = { mail: () => this.goTo("mail"), letter: (id: number) => this.open(id), bin: () => (wall.looksClosely ? this.rummage() : this.goTo("bin")) };
+    this.furniture = { mail: new Furniture("mail", wall, on), bin: new Furniture("bin", wall, on) };
+    this.furniture.mail.update = (dt) => this.stuck.update(dt);
     this.pinned = new Pinned((id) => this.open(id));
     wall.papers = { tap: (id) => (id === PAGES ? this.lookInside() : this.tapNote(id)), grab: (id, e) => this.grab(id, e) };
     document.body.append(this.near, this.status);
@@ -62,7 +63,8 @@ export class Critique {
 
   async begin() {
     await loadHands();
-    this.wall.extend(this.furniture);
+    this.wall.extend(this.furniture.mail);
+    this.wall.extend(this.furniture.bin);
     await this.fetch();
     for (const id of ["mail", "bin"]) byId(id).hidden = false;
     if (this.holding) this.held(this.holding);
@@ -105,11 +107,13 @@ export class Critique {
 
   private async furnish(only?: "room" | "albums") {
     if (only !== "albums") {
-      Object.assign(this.furniture, { owner: this.owner, letters: this.all.mail.letters, count: this.all.mail.count, rubbish: this.all.bin });
+      for (const it of Object.values(this.furniture)) {
+        Object.assign(it, { owner: this.owner, letters: this.all.mail.letters, count: this.all.mail.count, rubbish: this.all.bin });
+        if (it.isOld) this.wall.rebuild(it);
+      }
       const letters = this.all.papers.filter((p) => p.kind === "letter"), before = this.pinned.letters.map((l) => l.id).join();
       this.pinned.letters = letters;
       if (letters.map((l) => l.id).join() !== before) this.wall.extend(this.pinned);
-      this.wall.rebuild(this.furniture);
       const sealed = this.all.mail.letters.filter((l) => !l.opened).length;
       byId("mail").textContent = this.mine ? (sealed ? `Mail (${sealed} new)` : "Mail") : "Leave a letter";
       byId("bin").textContent = this.all.bin.length ? `Bin (${this.all.bin.length})` : "Bin";
@@ -408,7 +412,7 @@ export class Critique {
   // ---- In the room ----------------------------------------------------------------------------
 
   private goTo(thing: "mail" | "bin") {
-    const viewpoint = this.furniture.viewpoint(thing);
+    const viewpoint = this.furniture[thing].viewpoint();
     if (!viewpoint) return;
     this.wall.approach(viewpoint);
     document.body.classList.add("up-close");

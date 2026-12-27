@@ -1,15 +1,15 @@
 import * as THREE from "three";
 import { pen, sheet as canvasOf, type Sheet as Canvas } from "../canvas";
 import { lit } from "../light";
-import { asTexture, uploadSlowly } from "../sleeve";
+import { asTexture, uploadSlowly, type Sleeve } from "../sleeve";
 import type { AlbumWall } from "../wall";
 import type { Elsewhere, Paper } from "./api";
 import { blankPage, paintNote, paintPage, sheetOf } from "./stationery";
 
 /** The papers on the albums: notes stuck to the cover, and pages that look out of the sleeve. */
 
-export interface Page { paper: Pick<Paper, "title" | "text" | "look" | "doodle" | "by"> }
-export const asPage = (e: Elsewhere): Page["paper"] => ({ title: e.title, text: e.text, look: e.look, doodle: [], by: { name: e.username, is_you: false, house: null } });
+export interface Page { paper: Pick<Paper, "id" | "title" | "text" | "look" | "doodle" | "by"> }
+export const asPage = (e: Elsewhere): Page["paper"] => ({ id: e.id, title: e.title, text: e.text, look: e.look, doodle: [], by: { name: e.username, is_you: false, house: null } });
 /** What a click on one of the pages is known by. */
 export const PAGES = -1;
 
@@ -49,7 +49,7 @@ function pieces(all: Piece[], bothSides: boolean, material: THREE.Material) {
 }
 
 const surface = (map: THREE.Texture) => lit(new THREE.MeshStandardMaterial({ map, roughness: 0.9 }), "sleeve");
-const breath = () => new Promise<void>((r) => { const late = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(late); setTimeout(r); }); });
+export const breath = () => new Promise<void>((r) => { const late = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(late); setTimeout(r); }); });
 
 /** A picture with a place for every paper. Papers that stay keep theirs, so only new ones are painted. */
 class Scrapbook {
@@ -57,6 +57,7 @@ class Scrapbook {
   texture: THREE.CanvasTexture;
   material: THREE.MeshStandardMaterial;
   private places = new Map<string, number>();
+  private behind = false; // something was painted that the graphics card doesn't have yet
   private columns: number;
   constructor(readonly room: number, private cell: number) {
     this.columns = Math.ceil(Math.sqrt(room));
@@ -64,11 +65,11 @@ class Scrapbook {
     this.texture = asTexture(this.canvas);
     this.material = surface(this.texture);
   }
-  /** Paints what isn't there yet, one in each frame, and says whether anything was. */
+  /** Paints what isn't there yet, one in each frame. */
   async fill(wanted: Map<string, { w: number; h: number; paint(g: CanvasRenderingContext2D, w: number, h: number): void }>, current: () => boolean) {
     for (const key of this.places.keys()) if (!wanted.has(key)) this.places.delete(key);
     const taken = new Set(this.places.values());
-    let next = 0, painted = false;
+    let next = 0;
     for (const [key, { w, h, paint }] of wanted) {
       if (this.places.has(key)) continue;
       while (taken.has(next)) next++;
@@ -77,15 +78,18 @@ class Scrapbook {
       const g = pen(this.canvas), k = (this.cell - 6) / Math.max(w, h);
       g.save();
       g.translate((next % this.columns) * this.cell + 3, Math.floor(next / this.columns) * this.cell + 3);
+      g.clearRect(-3, -3, this.cell, this.cell); // what was here before
       g.beginPath(); g.rect(-1, -1, w * k + 2, h * k + 2); g.clip();
       paint(g, w * k, h * k);
       g.restore();
-      painted = true;
+      this.behind = true;
       await breath();
-      if (!current()) return false;
+      if (!current()) return;
     }
-    if (painted) { this.texture.needsUpdate = true; await uploadSlowly(this.texture, breath); }
-    return painted;
+    if (!this.behind) return;
+    this.behind = false;
+    this.texture.needsUpdate = true;
+    await uploadSlowly(this.texture, breath);
   }
   /** Where something is in the picture. A page can show only its upper part. */
   uv(key: string, w: number, h: number, part = 1): Piece["uv"] | null {
@@ -99,6 +103,7 @@ class Scrapbook {
 }
 
 export const keyOf = (n: Pick<Paper, "text" | "look" | "doodle"> & { id?: number }) => `${n.id} ${n.look.paper} ${n.look.pen} ${n.look.hand} ${n.text.length} ${n.doodle.length}`;
+const pageKey = (page: Page["paper"]) => `page ${page.id}`;
 const noteArt = (note: Paper) => { const { width: w, height: h } = sheetOf(note.look.paper); return { w, h, paint: (g: CanvasRenderingContext2D, w: number) => paintNote(g, note, w) }; };
 
 export class Stuck {
@@ -108,6 +113,8 @@ export class Stuck {
   private pages = new Map<number, Page[]>();
   private turn = 0;
   private closeTurn = 0;
+  /** What was stuck to each sleeve, so that only those where something changed are done again. */
+  private had = new WeakMap<Sleeve, string>();
   private inHand: number | null = null;
   private pagesInHand?: THREE.Object3D;
   private rise = 0;
@@ -129,16 +136,25 @@ export class Stuck {
       for (const { paper } of pages.get(album.id) ?? []) wanted.set(paper.look.paper, { ...PAGE, paint: (g, w, h) => blankPage(g, paper.look.paper, w, h) });
     }
     const old = this.small;
-    if (!old || wanted.size > old.room) this.small = new Scrapbook(wanted.size <= 48 ? 64 : wanted.size <= 200 ? 256 : 1024, wanted.size > 256 ? 64 : CELL);
+    if (!old || wanted.size > old.room) this.small = new Scrapbook(Math.max(5, Math.ceil(Math.sqrt(wanted.size * 1.25))) ** 2, wanted.size > 256 ? CELL / 2 : CELL); // with room for a few more
     await this.small!.fill(wanted, current);
     if (!current()) { if (old !== this.small) old?.dispose(); return; }
     for (const sleeve of this.wall.stacks.flatMap((s) => s.sleeves)) {
       if (sleeve.album.id === this.inHand) continue;
-      sleeve.stick(sleeve.place ? undefined : this.build(sleeve.album.id, this.small!, false));
+      this.dress(sleeve);
     }
     if (old !== this.small) old?.dispose();
     this.wall.touched();
     if (this.inHand !== null) await this.closeUp();
+  }
+
+  /** Puts the small papers on a sleeve, if they aren't there already. */
+  private dress(sleeve: Sleeve) {
+    const { id } = sleeve.album, now = sleeve.place || !this.small ? "" : JSON.stringify([this.small.texture.id,
+      (this.notes.get(id) ?? []).map((n) => [keyOf(n), n.spot]), (this.pages.get(id) ?? []).map(({ paper }) => paper.look.paper)]);
+    if (this.had.get(sleeve) === now) return;
+    this.had.set(sleeve, now);
+    sleeve.stick(now ? this.build(id, this.small!, false) : undefined);
   }
 
   /** Builds the papers of one album from a picture that has them. */
@@ -149,7 +165,7 @@ export class Stuck {
       if (uv) notes.push({ id: note.id, w, h, ...note.spot, z: 0.003 + i * 0.0012, uv, curl: 0.012 + (note.id % 5) * 0.004 });
     });
     (this.pages.get(id) ?? []).slice(0, 3).forEach(({ paper }, i) => {
-      const uv = art.uv(near ? `page ${i}` : paper.look.paper, PAGE.w, PAGE.h), out = 0.05 + ((i * 2) % 3) * 0.018;
+      const uv = art.uv(near ? pageKey(paper) : paper.look.paper, PAGE.w, PAGE.h), out = 0.05 + ((i * 2) % 3) * 0.018;
       if (uv) pages.push({ id: PAGES, ...PAGE, x: -0.12 + i * 0.11, y: 0.5 + out - PAGE.h / 2, z: DEEP - i * 0.0004, turn: (i % 2 ? 1 : -1) * 0.025, uv, curl: 0 });
     });
     if (notes.length) { const mesh = pieces(notes, false, art.material); mesh.castShadow = !near; group.add(mesh); }
@@ -174,7 +190,7 @@ export class Stuck {
   private sleeve(id: number) { return this.wall.stacks.flatMap((s) => s.sleeves).find((s) => s.album.id === id); }
   private restore(id: number) {
     const sleeve = this.sleeve(id);
-    sleeve?.stick(sleeve.place || !this.small ? undefined : this.build(id, this.small, false));
+    if (sleeve) { this.had.delete(sleeve); this.dress(sleeve); }
     this.wall.touched();
   }
 
@@ -185,14 +201,15 @@ export class Stuck {
     if (!current()) return;
     const notes = this.notes.get(id) ?? [], pages = (this.pages.get(id) ?? []).slice(0, 3), count = notes.length + pages.length;
     const wanted: Parameters<Scrapbook["fill"]>[0] = new Map(notes.map((note) => [keyOf(note), noteArt(note)]));
-    pages.forEach(({ paper }, i) => wanted.set(`page ${i}`, { ...PAGE, paint: (g, w, h) => paintPage(g, paper, w, h) }));
+    pages.forEach(({ paper }) => wanted.set(pageKey(paper), { ...PAGE, paint: (g, w, h) => paintPage(g, paper, w, h) }));
     const side = Math.max(2, Math.ceil(Math.sqrt(count))), old = this.large;
-    const art = new Scrapbook(side * side, Math.floor((side > 3 ? 1536 : 1024) / side));
+    // After a note was moved or thrown away, the others are still there.
+    const art = old && old.room >= count ? old : new Scrapbook(side * side, Math.floor((side > 3 ? 1536 : 1024) / side));
     await art.fill(wanted, current);
-    if (!current()) return art.dispose();
+    if (!current()) { if (art !== this.large) art.dispose(); return; }
     this.large = art;
     this.show();
-    old?.dispose();
+    if (old !== art) old?.dispose();
   }
   /** Puts the papers of the album in hand where they are now. */
   show() {

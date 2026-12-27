@@ -6,8 +6,11 @@
   const wall = () => window.albumWall, canvas = () => document.querySelector("canvas");
   const touch = (type, x, y) => canvas().dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true, button: 0 }));
   const middle = () => { const w = wall(); let best = 0; w.stacks.forEach((s, i) => { const d = (n) => Math.abs(w.stacks[n].x - w.scroll) + (w.stacks[n].sleeves[0].album.gatefold ? 0 : 9); if (d(i) < d(best)) best = i; }); return best; };
+  /** A record nearby that has notes to throw away and a page inside. Another one each time, so that they don't run out. */
+  const noted = () => { const w = wall(); return w.stacks.map((s, i) => [i, Math.abs(s.x - w.scroll)]).filter(([i]) => w.stacks[i].sleeves[0].album.id % 3 === 0).sort((a, b) => a[1] - b[1])[taken++ % 8][0]; };
   const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
-  let clear, was;
+  const tap = (what) => document.querySelector(what).click(), choose = (words) => [...document.querySelectorAll(".desk button")].find((b) => b.textContent.startsWith(words)).click();
+  let clear, was, taken = 0;
 
   /** A finger that swipes three times and lets go. */
   const swipe = async () => {
@@ -48,12 +51,15 @@
     { name: "zoom out again", frames: 80, start: () => wall().putBack() },
     { name: "step back", frames: 90, start: () => { wall().steppedBack = true; } },
     { name: "step forward", frames: 90, start: () => { wall().steppedBack = false; } },
+    { name: "go to the mail", frames: 100, start: () => tap("#mail") },
+    { name: "go to the bin", frames: 100, start: () => tap("#bin") },
+    { name: "back to the records", frames: 100, start: () => tap("#nearby button:last-child") },
     { name: "change rooms", frames: 80, start: () => { was = wall().styleId; wall().setStyle({ cabin: "loft", loft: "bar", bar: "cabin" }[was]); } },
     { name: "change rooms back", frames: 80, start: () => wall().setStyle(was) },
   ];
 
   // The crate for adding records. It is part of the page, so nothing says what painting it would take.
-  const press = (key) => document.querySelector("dialog.crate").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })), tap = (what) => document.querySelector(what).click();
+  const press = (key) => document.querySelector("dialog.crate").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   window.cratePlays = [
     { name: "open the crate", frames: 100, start: async () => {
       const w = wall(), { openCrate } = await import("/crate/crate.js");
@@ -63,5 +69,17 @@
     { name: "pull a record out", frames: 70, start: () => tap(".crate-tag button") },
     { name: "put it back in the crate", frames: 60, start: () => tap(".crate-answers button:last-child") },
     { name: "close the crate", frames: 40, start: () => tap(".crate-leave") },
+  ];
+
+  // Notes, pages and letters, once they are in someone's hand, are part of the page too.
+  window.critiquePlays = [
+    { name: "take one with notes", frames: 160, start: () => wall().take(noted()) },
+    { name: "read a note", frames: 60, start: () => tap("#notes button") },
+    { name: "throw it away", frames: 110, start: () => choose("Throw") },
+    { name: "read what's inside", frames: 60, start: () => tap("#inside") },
+    { name: "stop reading", frames: 40, start: () => choose("Close") },
+    { name: "write a note", frames: 70, start: () => tap("#stick") },
+    { name: "stop writing", frames: 40, start: () => choose("Close") },
+    { name: "put it back", frames: 80, start: () => wall().putBack() },
   ];
 })();
