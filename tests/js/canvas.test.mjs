@@ -25,3 +25,11 @@ test("no picture is turned and cut in one go, because Safari on iPhones cuts out
     for (const [call] of read(name).matchAll(/createImageBitmap\([^{]*\{[^}]*imageOrientation/g))
       assert.match(call, /createImageBitmap\(\w+, \{/, name);
 });
+
+test("nothing that people wrote is made into HTML", () => {
+  // These are fixed words from the code itself. Titles, names and what people wrote go in with textContent.
+  const fixed = new Set(["kind", "words", "name", "width", "height"]);
+  for (const name of sources())
+    for (const [, html] of read(name).matchAll(/(?:\bel(?:<[^>]*>)?\(|innerHTML\s*=|insertAdjacentHTML\([^,]*,)\s*`((?:[^`\\]|\\.)*)`/g))
+      for (const [, value] of html.matchAll(/\$\{([^}]*)\}/g)) assert.ok(fixed.has(value.trim()), `${name} puts \${${value}} in HTML`);
+});

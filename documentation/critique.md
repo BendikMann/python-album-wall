@@ -53,14 +53,15 @@ All but the first need a login and the `X-CSRFToken` header. Errors are `{"error
   "by": {"name": "junebug", "is_you": false, "house": null},
   "title": "", "text": "This again! (I own two copies.)",
   "look": {"paper": "pink", "pen": "violet", "hand": "neat"},
-  "doodle": [{"pen": "red", "size": 8, "line": [0, 0, 120, 80]}],
+  "doodle": [{"pen": "red", "size": 2, "line": [0, 0, 120, 80]}],
   "spot": {"x": -0.3, "y": 0.3, "turn": 0.1},
   "written_at": "2026-12-27T10:00:00Z", "opened": false, "pinned": false, "yours_to_move": false
 }
 ```
 
 `house` is what a made-up critic writes for. `spot` is the middle of a note, measured from the middle of what it is on, in
-parts of its size, with y going up. The numbers in `line` are x and y in turn, from 0 to 1000.
+parts of its size, with y going up. The numbers in `line` are x and y in turn, from 0 to 1000, and `size` is a whole
+number from 1 to 4.
 
 Visitors get the number of letters in the tray and nothing about them. The limits, such as 5 notes by one visitor on one
 thing, are at the top of `critique/papers.py`.

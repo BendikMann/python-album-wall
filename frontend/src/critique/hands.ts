@@ -166,7 +166,8 @@ export async function place(note: Written, from: Held, target: Target, words = "
   loose.node.tabIndex = 0;
   loose.node.setAttribute("role", "img");
   loose.node.setAttribute("aria-label", "Your note. Arrow keys move it, the comma and period keys turn it, and Enter sticks it.");
-  layer().append(bar);
+  const within = layer();
+  within.append(bar);
   document.body.classList.add("placing-now");
   await loose.glide({ ...middle, width: target.width(note.look.paper), turn: target.turn() - 0.06, up: 1.08 }, 380);
   loose.node.focus({ preventScroll: true });
@@ -214,6 +215,10 @@ export async function place(note: Written, from: Held, target: Target, words = "
       keys[e.key](); settle();
     };
     bar.addEventListener("keydown", key); loose.node.addEventListener("keydown", key);
+    // A click beside the page or Escape closes the desk, with the note and these buttons in it. That is a no too.
+    if (within instanceof HTMLDialogElement) {
+      if (within.open) within.addEventListener("close", () => done(null), { once: true }); else done(null);
+    }
   });
   removeEventListener("pointermove", move); removeEventListener("pointerup", lift); removeEventListener("pointercancel", lift);
   handle.remove(); bar.remove();

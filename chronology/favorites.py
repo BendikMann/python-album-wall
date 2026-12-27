@@ -88,7 +88,8 @@ def album_as_json(favorite, album, is_you):
             "inside_left": art_as_json(album, "inside-left") if album.gatefold else None,
             "inside_right": art_as_json(album, "inside-right") if album.gatefold else None,
         },
-        "palette": album.palette,
+        # An album that could not be looked up yet has no colors of its own, and the wall can't draw it without.
+        "palette": album.palette or cover_design.palette_from_text(f"{album.artist} {album.title}"),
         "complete": album.details_loaded,
     }
 

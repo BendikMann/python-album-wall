@@ -13,6 +13,7 @@
 - Installed local apps are:
   - `chronology`
   - `accounts`
+  - `discovery`
   - `critique`
 
 Recommended setup (PowerShell):
@@ -69,9 +70,11 @@ Production settings come from environment variables or `.env` (see `.env.example
 - Django test discovery works for:
   - `accounts/tests.py`
   - `chronology/tests.py`
+  - `discovery/tests.py`
   - `critique/tests.py`
   - package tests under `tests/` (e.g. `tests/test_musicbrainz_integration.py`)
 - Use Django test runner via `manage.py test`.
+- The JavaScript tests in `tests/js/` need only Node: `node --test tests/js/canvas.test.mjs tests/js/clerk.test.mjs`.
 
 ### Running tests
 
@@ -93,10 +96,10 @@ PowerShell examples:
 - Verified command in this repository:
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py test tests.test_smoke_temp -v 2
+.\.venv\Scripts\python.exe manage.py test tests.test_album_index -v 2
 ```
 
-- Result at verification time: 1 test run, `OK`.
+- Result at verification time: 8 tests run, `OK`.
 
 ### Guidelines for adding new tests
 
@@ -111,7 +114,9 @@ PowerShell examples:
 
 - URL routing is split across:
   - `album_wall/urls.py` (root)
-  - `chronology/urls.py` (`albums/search/`, `albums/cover/<mbid>/`)
+  - `chronology/urls.py` (walls, `api/`, `albums/`)
+  - `discovery/urls.py` (`api/walls/<username>/neighbors/`)
+  - `critique/urls.py` (`api/walls/<username>/critique/`, `papers/`, `bin/`, and `api/papers/<id>/`)
   - `accounts/urls.py` (`accounts/signup/`, `accounts/profile/`)
 - In `album_wall/urls.py`, app `accounts` routes are intentionally included before `django.contrib.auth.urls` under the same `accounts/` prefix.
 - Project style is straightforward Django defaults (class-based views, minimal comments). Keep changes small and consistent with existing formatting and naming.

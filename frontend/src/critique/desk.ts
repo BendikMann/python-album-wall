@@ -153,7 +153,7 @@ export class Desk {
     });
   }
 
-  write(task: Task, done: (written: Unfinished, paper: HTMLElement) => void, closed?: () => void) {
+  write(task: Task, done: (written: Unfinished, paper: HTMLElement) => void | Promise<void>, closed?: () => void) {
     const { root, begin } = writer(task, done);
     this.lay(task.heading, [root], closed);
     begin();
