@@ -13,6 +13,7 @@
 - Installed local apps are:
   - `chronology`
   - `accounts`
+  - `critique`
 
 Recommended setup (PowerShell):
 
@@ -45,6 +46,8 @@ The 3D wall is in `frontend/`, and its README explains it. After changing it, ru
 
 Finding similar and opposite walls is the `discovery` app, described in `documentation/discovery.md`. `python manage.py sample_walls` runs the site with made-up people, on its own database.
 
+Notes, reviews, letters and the made-up critics are the `critique` app, described in `documentation/critique.md`.
+
 Production settings come from environment variables or `.env` (see `.env.example`):
 
 - `SITE_DOMAIN` is the public address. It turns debug off and sets the allowed hosts, trusted origins and HTTPS proxy settings below.
@@ -66,6 +69,7 @@ Production settings come from environment variables or `.env` (see `.env.example
 - Django test discovery works for:
   - `accounts/tests.py`
   - `chronology/tests.py`
+  - `critique/tests.py`
   - package tests under `tests/` (e.g. `tests/test_musicbrainz_integration.py`)
 - Use Django test runner via `manage.py test`.
 

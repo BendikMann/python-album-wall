@@ -1,0 +1,87 @@
+# Critique
+
+People treat a wall like a gallery opening. They stick notes on records, keep reviews inside their own sleeves, and leave
+letters on the table. When nobody has been by yet, five made-up critics have.
+
+| What | Who writes it | Where it is | Who reads it |
+| --- | --- | --- | --- |
+| Note | Anyone with an account | On an album, a review, or a letter that is pinned up | Everyone |
+| Review | The owner, about their own albums | Inside the sleeve, with its edge showing | Everyone, also inside their own copy of that album |
+| Letter | Visitors | In the tray by the record player | The owner. Everyone, once it is pinned up |
+
+**Everything is an object.** Notes are dragged, turned and pulled off by hand, and thrown at the bin. Each action also has a
+button, for keyboards and screen readers.
+
+**Reviews travel.** Whoever opens an album also finds what others wrote about it, as if the copy had been theirs. Such a page
+leads to the wall of whoever wrote it. Copies match by MusicBrainz release group.
+
+**The bin** belongs to whoever threw something in it. Owners can throw away anything on their wall, visitors only what they
+wrote. Things can be fished out again until the trash is taken out, which deletes them for good. A review that is written
+again goes in the bin, and its notes move to the new one. Notes on a page that is in the bin are gone with it, and come back with it.
+
+**On display, on a TV and in link previews** none of this is shown. Those are for the covers.
+
+## The critics
+
+`critique/house.py` has the critics and everything they say. Nothing is generated: a line is picked by what is really on the
+wall. The first visit to a wall lets them in. After that they only look at what is new, and `HouseVisit` remembers what they
+have been to, so a note that was thrown away stays away.
+
+- The newest album always gets a note, and most others do too. Some have a review clipped from a magazine.
+- Critics take turns, and don't tell the same joke twice on a wall while there are others left.
+- They answer a review once, and write when a wall has 5, 10, 20 and 40 years.
+
+**To add a line,** put it in the list it belongs to. It should be about the record, the year or the wall, never about who
+someone is.
+
+They have a magazine under their name, which people never do, so nobody can be taken for a critic or the other way around.
+
+## Requests
+
+| Request | Does |
+| --- | --- |
+| `GET /api/walls/<username>/critique/` | Everything on that wall that you may see |
+| `POST /api/walls/<username>/papers/` | Writes something. Returns `201` with `{"paper": …, "answers": […]}` |
+| `PATCH /api/papers/<id>/` | One of `{"spot": {…}}`, `{"binned": true}`, `{"opened": true}` and `{"pinned": true}` |
+| `DELETE /api/walls/<username>/bin/` | Takes your trash out. Returns `{"gone": 3}` |
+
+All but the first need a login and the `X-CSRFToken` header. Errors are `{"error": "<text to show>"}`.
+
+```json
+{
+  "id": 7, "kind": "note", "album": 12, "on": null,
+  "by": {"name": "junebug", "is_you": false, "house": null},
+  "title": "", "text": "This again! (I own two copies.)",
+  "look": {"paper": "pink", "pen": "violet", "hand": "neat"},
+  "doodle": [{"pen": "red", "size": 8, "line": [0, 0, 120, 80]}],
+  "spot": {"x": -0.3, "y": 0.3, "turn": 0.1},
+  "written_at": "2026-12-27T10:00:00Z", "opened": false, "pinned": false, "yours_to_move": false
+}
+```
+
+`house` is what a made-up critic writes for. `spot` is the middle of a note, measured from the middle of what it is on, in
+parts of its size, with y going up. The numbers in `line` are x and y in turn, from 0 to 1000.
+
+Visitors get the number of letters in the tray and nothing about them. The limits, such as 5 notes by one visitor on one
+thing, are at the top of `critique/papers.py`.
+
+## The code
+
+| File | Has |
+| --- | --- |
+| `critique/papers.py` | Who may write, move, read and throw away what |
+| `critique/stationery.py` | What can be written on and with |
+| `critique/house.py` | The critics |
+| `frontend/src/critique/index.ts` | What happens when, from a tap to the server |
+| `frontend/src/critique/stuck.ts` | Notes on covers, and pages that stick out of sleeves |
+| `frontend/src/critique/room.ts`, `board.ts` | The mail tray, the bin and pinned letters |
+| `frontend/src/critique/hands.ts` | Carrying, turning, crumpling and throwing paper |
+| `frontend/src/critique/desk.ts`, `write.ts` | Reading and writing, over the wall |
+| `frontend/src/critique/stationery.ts` | What papers, pens and handwriting look like |
+
+**To add a paper, a pen or a handwriting,** add it to both `stationery` files.
+
+The wall loads all of this after the records. The notes on all the covers share one picture, so each album needs only one or
+two more things to draw. The notes on the album in hand are painted again, large enough to read.
+
+`python manage.py sample_walls` has notes, reviews and letters to try it with.

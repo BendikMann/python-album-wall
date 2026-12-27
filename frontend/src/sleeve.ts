@@ -75,9 +75,9 @@ async function uploadStrips(prints: Sheet[] | ImageBitmap[], size: number) {
   return whole;
 }
 
-/** The same for a picture that things use already. `pause` waits for the next frame. */
-export async function uploadSlowly(texture: THREE.Texture, pause: () => Promise<unknown>) {
-  const { image } = texture as THREE.CanvasTexture, { source } = texture, TALL = 256;
+/** The same for a picture that things use already. `pause` waits for the next frame, and each time a strip this tall is sent. */
+export async function uploadSlowly(texture: THREE.Texture, pause: () => Promise<unknown>, TALL = 256) {
+  const { image } = texture as THREE.CanvasTexture, { source } = texture;
   if (!renderer || (renderer.properties.get(texture) as { __version?: number }).__version === texture.version) return;
   await pause();
   if (!(image instanceof HTMLCanvasElement) || image.height <= TALL) return renderer.initTexture(texture);
@@ -185,7 +185,8 @@ export class Sleeve {
     this.back = this.edge;
     this.closed = new THREE.Mesh(closedShape, this.front);
     this.closed.castShadow = this.closed.receiveShadow = true;
-    this.root.add(this.closed);
+    this.front3D.position.z = T;
+    this.root.add(this.closed, this.front3D);
     this.root.userData.sleeve = this;
   }
 
@@ -209,6 +210,20 @@ export class Sleeve {
     const before = this.front.map;
     this.front.map = map;
     return before;
+  }
+
+  /** Papers stuck to the front. They stay on it when it folds open. */
+  stuck: THREE.Object3D | undefined;
+  /** The surface of the front, with the middle of the cover at its own. */
+  readonly front3D = new THREE.Group();
+
+  /** Sticks papers to the front, instead of the ones that were there. Their materials are shared, so only the shapes go. */
+  stick(papers?: THREE.Object3D) {
+    this.stuck?.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    this.stuck?.removeFromParent();
+    this.stuck = papers;
+    if (papers) this.front3D.add(papers);
+    this.root.matrixWorldAutoUpdate = true; // even if it was at rest
   }
 
   get inHand() { return !!this.detail; }
@@ -237,6 +252,8 @@ export class Sleeve {
     const cover = half(this.front, left, true);
     cover.position.set(0.5, 0, T / 2);
     hinge.add(cover);
+    this.front3D.position.z = T / 2;
+    cover.add(this.front3D);
 
     const records = album.discs.slice(0, album.gatefold ? 2 : 1).map((_, index) => {
       const root = new THREE.Group();
@@ -314,9 +331,11 @@ export class Sleeve {
     const detail = this.detail;
     if (!detail) return;
     this.detail = undefined;
+    this.front3D.position.z = T;
+    this.root.add(this.front3D);
     if (this.spare) { this.front.map?.dispose(); this.front.map = this.spare; this.spare = undefined; }
     for (const child of [...this.root.children])
-      if (child !== this.closed) {
+      if (child !== this.closed && child !== this.front3D) {
         this.root.remove(child);
         child.traverse((o) => {
           if (!(o instanceof THREE.Mesh)) return;
@@ -329,6 +348,7 @@ export class Sleeve {
 
   dispose() {
     this.discard();
+    this.stick();
     if (this.front.map !== white()) this.front.map?.dispose();
     this.front.dispose();
     this.edge.dispose();
@@ -344,7 +364,7 @@ export class Sleeve {
   }
 
   /** Whether it casts a shadow on the wall. In someone's hands it doesn't. */
-  set shades(on: boolean) { this.closed.castShadow = on; }
+  set shades(on: boolean) { this.closed.castShadow = on; this.stuck?.traverse((o) => { o.castShadow = on; }); }
 
   /** Moves along for one frame. Says whether anything changed, because most sleeves only hang there. */
   update(dt: number, held: boolean): boolean {

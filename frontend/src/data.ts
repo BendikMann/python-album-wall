@@ -26,6 +26,8 @@ export interface Palette {
 }
 export interface Album {
   id: number;
+  /** All editions of an album have the same one. The samples have none. */
+  release_group?: string;
   title: string;
   artist: string;
   year: number;
@@ -66,6 +68,8 @@ export interface Wall {
   setting: string | null;
   stacks: Stack[];
   unplaced: number;
+  /** How many letters hang beside the records. Missing on invented walls. */
+  pinned_letters?: number;
 }
 
 /** Saves the owner's choice of room. */

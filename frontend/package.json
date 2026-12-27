@@ -24,8 +24,12 @@
     "@fontsource/dm-serif-display": "^6.0.0",
     "@fontsource/limelight": "^6.0.0",
     "@fontsource/monoton": "^6.0.0",
+    "@fontsource/permanent-marker": "^6.0.0",
+    "@fontsource/reenie-beanie": "^6.0.0",
     "@fontsource/rokkitt": "^6.0.0",
     "@fontsource/rubik-mono-one": "^6.0.0",
+    "@fontsource/shadows-into-light": "^6.0.0",
+    "@fontsource/special-elite": "^6.0.0",
     "@fontsource/syne": "^6.0.0",
     "@fontsource/unifrakturcook": "^6.0.0",
     "three": "^0.188.0"

@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from chronology import cover_design
 from chronology.models import Album, FavoriteAlbum, Wall
+from critique import samples as critique_samples
 from discovery.models import AlbumTaste
 
 SAMPLES = Path(__file__).resolve().parents[2] / "sample_walls.json"
@@ -67,3 +68,4 @@ def add_samples():
             FavoriteAlbum.objects.filter(pk=favorite.pk).update(
                 submission_date=start + timedelta(days=20 * position + number)
             )
+    critique_samples.add_samples()

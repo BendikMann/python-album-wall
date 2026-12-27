@@ -113,6 +113,7 @@ INSTALLED_APPS = [
     'chronology.apps.ChronolgyConfig',
     'accounts.apps.AccountsConfig',
     'discovery.apps.DiscoveryConfig',
+    'critique.apps.CritiqueConfig',
 ]
 
 AUTHENTICATION_BACKENDS = [

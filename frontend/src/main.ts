@@ -5,6 +5,8 @@ import { markup } from "./page";
 import { Postcards } from "./postcards";
 import { styles } from "./rooms";
 import { sharing } from "./share";
+import type { Critique } from "./critique";
+import { Board } from "./critique/board";
 import { AlbumWall, type Held, type Mode } from "./wall";
 import { Welcome } from "./welcome";
 
@@ -50,9 +52,9 @@ async function start() {
   }
   page.classList.remove("failed");
 
-  let wall: AlbumWall;
+  let wall: AlbumWall, critique: Critique | undefined;
   try {
-    wall = new AlbumWall($<HTMLCanvasElement>("view"), data, { held: showHeld, exitDisplay: () => { if (!alwaysOn) display("wall"); }, changed: () => listStacks() });
+    wall = new AlbumWall($<HTMLCanvasElement>("view"), data, { held: showHeld, exitDisplay: () => { if (!alwaysOn) display("wall"); }, changed: () => { listStacks(); critique?.changed(); }, left: () => critique?.leave() });
   } catch {
     return say("This wall is drawn in 3D, and this browser has WebGL turned off or doesn't support it.");
   }
@@ -125,6 +127,8 @@ async function start() {
     const from = holding;
     holding = held;
     page.classList.toggle("holding", !!held);
+    if (held) critique?.leave();
+    critique?.held(held);
     // The address may name a record. It no longer does once that one is put back.
     if (!held && from && location.search) history.replaceState(history.state, "", location.pathname + location.hash);
     if (!held) {
@@ -148,6 +152,7 @@ async function start() {
   }
 
   const stepBack = () => {
+    critique?.leave();
     wall.steppedBack = !wall.steppedBack;
     $("back").textContent = wall.steppedBack ? "Step closer" : "Step back";
   };
@@ -157,6 +162,7 @@ async function start() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden && page.dataset.mode !== "wall") stayAwake(); });
   async function display(mode: Mode) {
     page.dataset.mode = mode;
+    critique?.leave();
     wall.setMode(mode);
     $("back").textContent = "Step back";
     if (mode === "wall") {
@@ -197,10 +203,10 @@ async function start() {
   click("fill", () => document.documentElement.requestFullscreen?.().catch(() => {}));
 
   addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open], .placing-now")) return;
     if (page.dataset.mode !== "wall") { if (e.key === "Escape" && !alwaysOn) display("wall"); return; }
     const keys: Record<string, () => void> = holding
-      ? { Escape: () => wall.putBack(), ArrowRight: () => wall.flip(1), ArrowDown: () => wall.flip(1), ArrowLeft: () => wall.flip(-1), ArrowUp: () => wall.flip(-1), t: () => wall.turnOver(), o: () => wall.toggleOpen(), r: () => wall.toggleRecord() }
+      ? { n: () => $("stick").click(), Escape: () => wall.putBack(), ArrowRight: () => wall.flip(1), ArrowDown: () => wall.flip(1), ArrowLeft: () => wall.flip(-1), ArrowUp: () => wall.flip(-1), t: () => wall.turnOver(), o: () => wall.toggleOpen(), r: () => wall.toggleRecord() }
       : { ArrowRight: () => wall.walk(1), ArrowLeft: () => wall.walk(-1), Home: () => wall.walk(-99), End: () => wall.walk(99) };
     if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
   });
@@ -230,6 +236,8 @@ async function start() {
     if (next.style) { wall.setStyle(next.style); paint(next.style); }
     if (next.mode !== page.dataset.mode) display(next.mode);
   });
+  const board = new Board(wall);
+  if (src) for (const beside of [new Postcards(wall, visit), board]) void wall.extend(beside);
   const hung = wall.start(first, () => page.classList.add("ready"));
   if (asked.mode !== "wall") display(asked.mode);
   /** Goes to another person's wall without loading the page again. */
@@ -245,13 +253,21 @@ async function start() {
     history.replaceState({ username: data.owner.username }, "");
     addEventListener("popstate", (e) => { if (e.state?.username && e.state.username !== wall.contents.owner.username) visit(e.state.username, false).catch(() => location.reload()); });
   }
-  if (src) wall.extend(new Postcards(wall, visit));
   Object.assign(window, { albumWall: wall, visitWall: visit });
   await hung;
   page.classList.add("hung");
   const record = Number(new URLSearchParams(location.search).get("record"));
   if (record && asked.mode === "wall") wall.open(record);
   if (src) keepUp(wall, asked.style, paint);
+  // What people think of it comes last, because the records matter more.
+  if (src && !alwaysOn) {
+    const { begin } = await import("./critique");
+    critique = await begin(wall, {
+      board,
+      visit: (username, album) => visit(username).then(() => { if (album) wall.open(album); }).catch(() => location.assign(`/users/${encodeURIComponent(username)}/${album ? `?record=${album}` : ""}`)),
+      me: host.dataset.name ?? null, join: join ?? "/",
+    });
+  }
   if (crate) offerUndo(crate).catch(() => {}); // without the tag, the wall still works
   await latecomers(wall);
 }

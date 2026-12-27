@@ -285,6 +285,7 @@ export function stretch<T extends THREE.BufferGeometry>(geometry: T, x: number, 
 /** A flat sheet of planks, bricks or tiles at their true size. */
 export const sheet = (w: number, h: number) => stretch(new THREE.PlaneGeometry(w, h), w / TILE, h / TILE);
 
+/** Pictures that are `shared` in their userData belong to someone else, who disposes of them. */
 export function disposeRoom(group: THREE.Object3D) {
   const lasting = new Set<unknown>([...kept.values()].flatMap((v) => (v instanceof THREE.Texture ? [v] : Object.values(v as Maps))));
   group.traverse((o) => {
@@ -293,7 +294,7 @@ export function disposeRoom(group: THREE.Object3D) {
     o.geometry.dispose();
     (o.userData.glow as THREE.Texture | undefined)?.dispose();
     for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) {
-      if (!lasting.has(m.map)) m.map?.dispose();
+      if (!lasting.has(m.map) && !m.map?.userData.shared) m.map?.dispose();
       m.dispose();
     }
   });

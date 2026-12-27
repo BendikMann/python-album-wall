@@ -50,10 +50,24 @@ const crate = here("../../chronology/static/crate/"), records = Array.from({ len
 let long = "{}";
 const pages = { "/wall": '<main id="wall" data-src="/wall.json"><p id="notice"></p></main>', "/home": '<main id="wall"><p id="notice"></p><section id="welcome" style="position: absolute; right: 0; width: 100px">Welcome</section></main>' };
 const pageOf = (main) => readFileSync(join(dist, "index.html"), "utf8").replace(/<main[^]*<\/main>/, main);
+/** What people think of the long wall: notes on most records, pages in some, mail and rubbish. */
+const critique = () => {
+  const albums = JSON.parse(long).stacks.flatMap((s) => s.albums), pick = (list, n) => list[n % list.length];
+  let id = 0;
+  const paper = (kind, more) => ({ id: ++id, kind, album: null, on: null, by: pick([{ name: "junebug", is_you: false, house: null }, { name: "Professor Hiss", is_you: false, house: "Runout Quarterly" }], id), title: "",
+    text: "I had this one before it was reissued, and it was better then.", look: { paper: pick(kind === "note" ? ["yellow", "pink", "blue", "card", "receipt"] : kind === "letter" ? ["cream", "graph", "airmail", "hotel"] : ["typing", "legal", "newsprint"], id), pen: pick(["felt", "ballpoint", "red"], id), hand: pick(["neat", "rushed", "loud", "typed"], id) },
+    doodle: id % 4 ? [] : [{ pen: "red", size: 8, line: Array.from({ length: 80 }, (_, i) => Math.round(i % 2 ? 180 + 120 * Math.sin(i / 5) : i * 12)) }],
+    spot: { x: pick([-0.28, 0.3, 0.05], id), y: pick([-0.3, 0.27, 0.1], id), turn: pick([-0.12, 0.05, 0.16], id) }, written_at: "2026-12-26T05:00:00Z", opened: false, pinned: false, yours_to_move: true, ...more });
+  const papers = albums.flatMap((a) => [...Array.from({ length: a.id % 3 ? a.id % 3 - 1 : 3 }, () => paper("note", { album: a.id })), ...(a.id % 3 ? [] : [paper("review", { album: a.id, title: "Loud, and proud of it", text: "Side one is an argument. Side two is the apology. ".repeat(20) })])]);
+  papers.push(...[1, 2, 3].map(() => paper("letter", { pinned: true, opened: true })));
+  return { username: "Sample", can_write: true, papers, mail: { letters: [1, 2, 3, 4].map(() => paper("letter")), count: 4 }, bin: [1, 2, 3].map(() => paper("note", { album: albums[0].id })), elsewhere: {} };
+};
 const server = createServer((ask, answer) => {
   const path = ask.url.split("?")[0], file = join(dist, path === "/" ? "index.html" : path);
   if (path === "/api/records/") return answer.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ records, undo_minutes: 10, finished: true, total: 24 }));
   if (path === "/wall.json") return answer.writeHead(200, { "Content-Type": "application/json" }).end(long);
+  if (path.endsWith("/critique/")) return answer.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(critique()));
+  if (path.startsWith("/api/papers/")) return answer.writeHead(200, { "Content-Type": "application/json" }).end("{}");
   if (pages[path]) return answer.writeHead(200, { "Content-Type": "text/html" }).end(pageOf(pages[path]));
   const body = path.startsWith("/crate/") && existsSync(join(crate, path.slice(7))) ? readFileSync(join(crate, path.slice(7))) : path.startsWith("/covers/") ? covers.get(path.slice(8)) : existsSync(file) ? readFileSync(file) : null;
   answer.writeHead(body ? 200 : 404, { "Content-Type": kinds[extname(file)] ?? "application/octet-stream" }).end(body);
@@ -204,11 +218,12 @@ function report(room, rows) {
 }
 
 for (const room of rooms) {
-  const { page, slow, watch } = await open(`#${room}`), rows = [];
+  let { page, slow, watch } = await open(`#${room}`);
+  const rows = [];
   await page.waitForFunction(() => document.body.classList.contains("hung"), null, { timeout: 90000, polling: 200 });
-  long = await page.evaluate(() => JSON.stringify(manyRecords()));
+  long = await page.evaluate(() => JSON.stringify({ ...manyRecords(), pinned_letters: 3 }));
   const play = (n) => page.evaluate(async (n) => {
-    const { name, frames, start } = [...plays, ...cratePlays][n];
+    const { name, frames, start } = [...plays, ...cratePlays, ...critiquePlays][n];
     phone.frames.length = 0;
     start();
     await phone.wait(frames);
@@ -266,9 +281,16 @@ for (const room of rooms) {
   await slow(1);
   await page.waitForFunction(() => !albumWall.hanging && (!albumWall.rooms || albumWall.rooms.size === 3), null, { timeout: 60000, polling: 200 }).catch(() => errors.push(`${room}: the other rooms were not ready in time`));
   await page.waitForTimeout(500);
+  // From here on it is someone's own wall, with everything that people stuck on it and left there.
+  await page.close();
+  ({ page, slow, watch } = await open(`wall#${room}`));
+  await page.waitForFunction(() => document.body.classList.contains("hung") && !document.getElementById("mail").hidden, null, { timeout: 90000, polling: 200 });
+  await page.waitForTimeout(4000); // the papers come after the records, and may make the rooms longer
+  await page.waitForFunction(() => !albumWall.hanging && !albumWall.busy && albumWall.rooms.size === 3, null, { timeout: 90000, polling: 200 });
+  await page.waitForTimeout(1000);
   // Every play runs three times, because now and then this computer is busy with something else, and up to seven times
   // when something seems to miss the goal. The middle result counts, so a frame that is always late still shows.
-  const [first, count] = await page.evaluate(() => [plays.length, plays.length + cratePlays.length]), rounds = [];
+  const [first, count] = await page.evaluate(() => [plays.length, plays.length + cratePlays.length + critiquePlays.length]), rounds = [];
   for (let round = 0; round < 3 || (round < 7 && (round % 2 || rounds.some(late))); round++) {
     await slow(await pace());
     for (let n = 0; n < count; n++) {
