@@ -217,6 +217,41 @@ class LoadDetailsTests(FakeMusicBrainz, TestCase):
         self.assertEqual(self.album.scans, [])
         self.assertTrue(self.album.details_loaded)
 
+    def test_a_damaged_image_or_list_does_not_stop_the_rest(self):
+        # A PNG whose data ends early. Pillow opens it, and then says "broken PNG file" with a SyntaxError.
+        file = BytesIO()
+        Image.new("RGB", (300, 300), "red").save(file, "PNG")
+        broken = bytearray(file.getvalue())
+        broken[33:37] = (10).to_bytes(4)
+        with self.assertRaises(SyntaxError), Image.open(BytesIO(broken)) as image:
+            image.load()
+        self.archive[f"release/{self.album.release}/front-1200"] = bytes(broken)
+        self._list((1, ["Back"], ""))
+        images = json.loads(self.archive["release/vinyl"])["images"]
+        self.archive["release/vinyl"] = json.dumps({"images": [{"types": ["Back"]}, "x", {"id": "y", "types": ["Back"]}, *images]}).encode()
+        self.archive["release/vinyl/1-1200.jpg"] = jpeg("blue")
+
+        self._load()
+
+        self.assertEqual(self.album.scans, ["back"])
+        self.assertTrue(self.album.details_loaded)
+
+    def test_an_answer_that_is_not_a_list_of_images_is_tried_again_later(self):
+        self.archive["release/vinyl"] = b"<html>Bad gateway</html>"
+        with self.assertLogs("chronology.album_loader", "WARNING"):
+            self._load()
+        self.assertFalse(self.album.details_loaded)
+        self.assertFalse(album_loader._is_due(self.album))
+
+    def test_an_unexpected_error_waits_before_the_next_try(self):
+        with (
+            patch("chronology.cover_art.save_front", side_effect=RuntimeError("surprise")),
+            self.assertLogs("chronology.album_loader", "ERROR"),
+        ):
+            self._load()
+        self.assertFalse(self.album.details_loaded)
+        self.assertFalse(album_loader._is_due(self.album))
+
     def test_failure_keeps_the_front_and_tries_the_rest_again(self):
         self.archive[f"release/{self.album.release}/front-1200"] = jpeg("red")
         self.archive["release/vinyl"] = cover_art.CoverArtError("down")
@@ -245,4 +280,7 @@ class LoadDetailsTests(FakeMusicBrainz, TestCase):
 
     def test_unknown_art_is_not_found(self):
         self.assertEqual(self._art("spine").status_code, 404)
+        # Discs are counted from 1, so there is no sleeve before the first.
+        for face in ("sleeve-0", "sleeve-00", "sleeve-100", "sleeve-"):
+            self.assertEqual(self._art(face).status_code, 404, face)
         self.assertEqual(self.client.get(reverse("album-art", args=[uuid4(), "front"])).status_code, 404)

@@ -8,6 +8,7 @@ from django.contrib.auth.forms import (
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.core.validators import RegexValidator
+from django.db.models import Q
 
 from chronology.models import Wall
 
@@ -80,7 +81,8 @@ class EmailUserCreationForm(ShortPasswordHelp, UserCreationForm):
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip()
-        if User.objects.filter(email__iexact=email).exists():
+        # Accounts from before usernames have their address as username, and some have nothing in email.
+        if User.objects.filter(Q(email__iexact=email) | Q(username__iexact=email)).exists():
             raise forms.ValidationError("An account with this email already exists.")
         return email
 

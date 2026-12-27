@@ -135,6 +135,10 @@ def load_details(release):
         except (WebServiceError, cover_art.CoverArtError) as error:
             logger.warning("Could not load all details of %s, so trying again later: %s", album, error)
             failures.append(error)
+        except Exception as error:
+            # An answer that nobody expected. Without the wait below, every look at a wall would try it again.
+            logger.exception("Could not load all details of %s, so trying again later", album)
+            failures.append(error)
     if failures:
         album.last_failure = timezone.now()
         album.save(update_fields=["last_failure"])

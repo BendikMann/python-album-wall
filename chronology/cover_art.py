@@ -7,14 +7,15 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from django.conf import settings
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
 ARCHIVE = "https://coverartarchive.org"
 # The large one is saved last, because it tells saved_faces that a face is complete.
 SIZES = {"small": 500, "large": 1200}
 MAX_BYTES = 20 * 1024 * 1024
 
-FACES = re.compile(r"front|back|inside-left|inside-right|sleeve-\d{1,2}")
+# Discs are counted from 1.
+FACES = re.compile(r"front|back|inside-left|inside-right|sleeve-[1-9]\d?")
 _INSIDE = re.compile(r"gatefold(?!.*outside)|inside|interior|inner (?!sleeve)|\bopen", re.IGNORECASE)
 _EXTRAS = re.compile(r"\bobi\b|sticker|hype|shrink", re.IGNORECASE)
 
@@ -61,8 +62,17 @@ def save_other_sides(album, edition):
             break
         listed = _get(f"{ARCHIVE}/release/{release}")
         if listed:
-            images = json.loads(listed).get("images", [])
-            wanted -= _save_from_release(album.release, release, images, wanted, len(edition.discs))
+            wanted -= _save_from_release(album.release, release, _images(listed, release), wanted, len(edition.discs))
+
+
+def _images(listed, release):
+    """The images in the archive's list for a release. An error page instead of a list is a failure, not missing art."""
+    try:
+        answer = json.loads(listed)
+    except ValueError as error:
+        raise CoverArtError(f"{ARCHIVE}/release/{release}: the list of images can't be read") from error
+    images = answer.get("images") if isinstance(answer, dict) else None
+    return [image for image in images if isinstance(image, dict)] if isinstance(images, list) else []
 
 
 def _save_from_release(album_release, art_release, images, wanted, disc_count):
@@ -75,7 +85,11 @@ def _save_from_release(album_release, art_release, images, wanted, disc_count):
 
     def fetch(image):
         # The address is built here, so that a wrong answer can't send the server anywhere else.
-        return _get_image(f"{ARCHIVE}/release/{art_release}/{int(image['id'])}-1200.jpg")
+        try:
+            number = int(image["id"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return _get_image(f"{ARCHIVE}/release/{art_release}/{number}-1200.jpg")
 
     if "back" in wanted:
         for listed in sorted(images, key=_has_extras):
@@ -178,7 +192,8 @@ def _get_image(address):
         image = Image.open(BytesIO(content))
         profile = image.info.get("icc_profile") if image.mode == "RGB" else None
         image = ImageOps.exif_transpose(image).convert("RGB")
-    except (UnidentifiedImageError, Image.DecompressionBombError, OSError):
+    except Exception:
+        # Pillow has many errors for files that are damaged or not pictures at all. Such a scan is as good as missing.
         return None
     if min(image.size) < 100:
         return None
