@@ -400,9 +400,10 @@ export class Critique {
     const saved = await this.tried(change(letter.id, { pinned: up }));
     if (!saved) return;
     this.desk.close();
-    await this.fetch();
-    if (up) { this.leave(); this.wall.walk(99); }
     this.say(up ? "Pinned up. Now everybody knows." : "Back on the pile.");
+    if (up) { this.leave(); this.wall.walk(99); }
+    await this.fetch();
+    if (up && !this.holding && this.near.hidden) this.wall.walk(99); // there is more room now
   }
   private writeLetter() {
     if (!this.canWrite()) return;

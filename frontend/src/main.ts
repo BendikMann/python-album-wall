@@ -236,6 +236,8 @@ async function start() {
     if (next.style) { wall.setStyle(next.style); paint(next.style); }
     if (next.mode !== page.dataset.mode) display(next.mode);
   });
+  const board = new Board(wall);
+  if (src) for (const beside of [new Postcards(wall, visit), board]) void wall.extend(beside);
   const hung = wall.start(first, () => page.classList.add("ready"));
   if (asked.mode !== "wall") display(asked.mode);
   /** Goes to another person's wall without loading the page again. */
@@ -251,8 +253,6 @@ async function start() {
     history.replaceState({ username: data.owner.username }, "");
     addEventListener("popstate", (e) => { if (e.state?.username && e.state.username !== wall.contents.owner.username) visit(e.state.username, false).catch(() => location.reload()); });
   }
-  const board = new Board(wall);
-  if (src) for (const beside of [new Postcards(wall, visit), board]) wall.extend(beside);
   Object.assign(window, { albumWall: wall, visitWall: visit });
   await hung;
   page.classList.add("hung");

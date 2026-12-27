@@ -330,9 +330,9 @@ export class AlbumWall {
     (this.dust.material as THREE.PointsMaterial).color.set(this.style.dust);
     for (const s of this.stacks) { s.pose = undefined; for (const sleeve of s.sleeves) this.wallPose(s, sleeve); }
     this.aimLamp(this.layout);
-    this.compile(this.rooms.get(this.style.id)!);
+    const compiled = this.compile(this.rooms.get(this.style.id)!);
     // The new room shares most shaders with the old one, so the old one goes last.
-    for (const [, room] of old) room.ready!.finally(() => disposeRoom(room.group));
+    for (const [, room] of old) void Promise.all([room.ready, compiled]).then(breath).then(breath).then(() => disposeRoom(room.group));
     void this.prepare();
   }
 
