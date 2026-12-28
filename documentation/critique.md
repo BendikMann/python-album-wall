@@ -23,18 +23,27 @@ again goes in the bin, and its notes move to the new one. Notes on a page that i
 
 ## The critics
 
-`critique/house.py` has the critics, with their character and taste, and their ready-made lines. A line is picked by what
-is really on the wall. The first visit to a wall lets them in. After that they only look at what is new, and `HouseVisit`
+`critique/cast.py` has all nine: who they are, the question each one asks of every record, their own wall, and who they
+argue with. Five of them review (`reviews=True`): Gordon, Roz, Connie, Mr. Abel and Ottoline. The other four belong to the
+cast, but write nothing on walls yet.
+
+`critique/lines.py` has their ready-made lines, each in their own voice. A line is picked by what is really on the wall. The first visit to a wall lets them in. After that they only look at what is new, and `HouseVisit`
 remembers what they have been to, so a note that was thrown away stays away.
 
-- The newest album always gets a note, and most others do too. Some have a review clipped from a magazine.
+- The newest album always gets a note, and most others do too. Some have a review.
 - Critics take turns, and don't tell the same joke twice on a wall while there are others left.
-- They answer a review once, and write when a wall has 5, 10, 20 and 40 years.
+- They answer a review once. Roz welcomes a new wall, and others write when it has 5, 10, 20 and 40 years.
+- The five critics from before have left. Migration `0003` took down their unanswered lines, so that the new ones have a look
+  at those albums. What people answered, threw away or pinned up is still signed by them.
 
-**To add a line,** put it in the list it belongs to. It should be about the record, the year or the wall, never about who
-someone is.
+**To add a line,** put it with the critic who would say it. It should be about the record, the year or the wall, never about
+who someone is. The top of `lines.py` lists what a line can mention, such as `{opener}` or `{minutes}`. A line that mentions
+something is only used where that is known.
 
-They have a magazine under their name, which people never do, so nobody can be taken for a critic or the other way around.
+**To let one of the others review,** give them a `taste` and `reviews=True` in `cast.py`, and lines in every list of `lines.py`.
+The tests say what is missing.
+
+They have a job under their name, which people never do, so nobody can be taken for a critic or the other way around.
 
 ## The curator's desk
 
@@ -82,7 +91,7 @@ All but the first need a login and the `X-CSRFToken` header. Errors are `{"error
 }
 ```
 
-`house` is what a made-up critic writes for. `spot` is the middle of a note, measured from the middle of what it is on, in
+`house` is what a made-up critic does for a living. `spot` is the middle of a note, measured from the middle of what it is on, in
 parts of its size, with y going up. The numbers in `line` are x and y in turn, from 0 to 1000, and `size` is a whole
 number from 1 to 4.
 
@@ -95,7 +104,9 @@ thing, are at the top of `critique/papers.py`.
 | --- | --- |
 | `critique/papers.py` | Who may write, move, read and throw away what |
 | `critique/stationery.py` | What can be written on and with |
-| `critique/house.py` | The critics, and what they do on a wall |
+| `critique/cast.py` | Who the critics are |
+| `critique/lines.py` | Their ready-made lines |
+| `critique/house.py` | What they do on a wall |
 | `critique/curation.py`, `curator.py` | The curator's suggestions and pages |
 | `critique/press.py` | Finding published reviews |
 | `frontend/src/critique/index.ts` | What happens when, from a tap to the server |

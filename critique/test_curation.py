@@ -9,7 +9,7 @@ from musicbrainzngs import NetworkError
 
 from chronology.models import Album
 from critique import curation, press
-from critique.house import CRITICS
+from critique.cast import CRITICS, REVIEWERS
 from critique.models import AlbumPress, Opinion, Paper
 from critique.tests import CritiqueTestCase
 from discovery.models import AlbumTaste
@@ -35,7 +35,7 @@ class CurationTestCase(CritiqueTestCase):
         call_command("curator", "curator", stdout=StringIO())
         self.as_user(self.curator)
 
-    def send(self, do, critic="crust", note=NOTE, headline="Two", review=REVIEW, status=302):
+    def send(self, do, critic="gordon", note=NOTE, headline="Two", review=REVIEW, status=302):
         self.as_user(self.curator)
         response = self.client.post(f"/curator/{self.group}/{critic}/", {"do": do, "note": note, "headline": headline, "review": review})
         self.assertEqual(response.status_code, status)
@@ -58,7 +58,7 @@ class DeskTests(CurationTestCase):
             self.as_user(user)
             self.assertEqual(self.client.get("/curator/").status_code, status)
         self.as_user(self.guest)
-        self.assertEqual(self.client.post(f"/curator/{self.group}/crust/", {"do": "publish", "note": "Hi"}).status_code, 404)
+        self.assertEqual(self.client.post(f"/curator/{self.group}/gordon/", {"do": "publish", "note": "Hi"}).status_code, 404)
         self.assertFalse(Opinion.objects.exists())
 
     def test_the_role_can_be_taken_away(self):
@@ -72,14 +72,14 @@ class DeskTests(CurationTestCase):
 
     def test_suggests_the_closest_taste_first(self):
         suggestions = self.desk()["suggestions"]
-        self.assertEqual((suggestions[0]["key"], suggestions[0]["why"]), ("hiss", "Most at home here"))
-        self.assertEqual((suggestions[1]["key"], suggestions[1]["why"]), ("crust", "Would argue with Professor Hiss"))
+        self.assertEqual((suggestions[0]["key"], suggestions[0]["why"]), ("ottoline", "Most at home here"))
+        self.assertEqual((suggestions[1]["key"], suggestions[1]["why"]), ("gordon", "Would argue with Ottoline Reeve"))
 
     def test_a_pair_with_an_opinion_is_not_suggested_again(self):
         self.desk()
-        self.send("save", critic="hiss")
+        self.send("save", critic="ottoline")
         desk = self.desk()
-        self.assertNotIn("hiss", [item["key"] for item in desk["suggestions"]])
+        self.assertNotIn("ottoline", [item["key"] for item in desk["suggestions"]])
         self.assertEqual(len(desk["drafts"]), 1)
 
     def test_an_album_on_few_walls_has_to_wait(self):
@@ -88,7 +88,7 @@ class DeskTests(CurationTestCase):
         desk = self.desk()
         self.assertEqual({item["candidate"].group for item in desk["suggestions"]}, {self.group})
         self.assertEqual([c.album.title for c in desk["waiting"]], ["Lonely"])
-        self.assertEqual(self.client.get(f"/curator/{lonely.release_group}/hiss/").status_code, 404)
+        self.assertEqual(self.client.get(f"/curator/{lonely.release_group}/ottoline/").status_code, 404)
 
     def test_the_same_album_twice_on_one_wall_counts_once(self):
         self.copy.delete()
@@ -98,7 +98,7 @@ class DeskTests(CurationTestCase):
     def test_an_album_with_few_reviews_has_to_wait(self):
         self.find_reviews.return_value = PRESS[:2]
         self.assertEqual(self.desk()["suggestions"], [])
-        self.assertEqual(self.client.get(f"/curator/{self.group}/hiss/").status_code, 404)
+        self.assertEqual(self.client.get(f"/curator/{self.group}/ottoline/").status_code, 404)
 
     def test_when_the_lookup_fails_it_is_tried_again_later(self):
         self.find_reviews.side_effect = NetworkError("down")
@@ -110,8 +110,8 @@ class DeskTests(CurationTestCase):
 
     def test_the_brief_has_the_persona_and_the_reviews(self):
         self.desk()
-        brief = self.client.get(f"/curator/{self.group}/hiss/").context["brief"]
-        for part in ("Professor Hiss", "Loud by The Band (1991)", "shoegaze", PRESS[0]["url"]):
+        brief = self.client.get(f"/curator/{self.group}/ottoline/").context["brief"]
+        for part in ("Ottoline Reeve", "Loud by The Band (1991)", "shoegaze", PRESS[0]["url"]):
             self.assertIn(part, brief)
 
 
@@ -127,7 +127,7 @@ class OpinionTests(CurationTestCase):
     def test_publishing_hangs_it_on_every_wall_with_the_album(self):
         self.send("publish")
         for wall in ("owner", "guest"):
-            self.assertEqual(self.said(wall), [("note", "Delphine Crust", NOTE), ("review", "Delphine Crust", REVIEW)])
+            self.assertEqual(self.said(wall), [("note", "Gordon Pell", NOTE), ("review", "Gordon Pell", REVIEW)])
             self.assertEqual(len(self.said(wall)), 2)  # also the second time
 
     def test_it_replaces_the_ready_made_lines(self):
@@ -139,7 +139,7 @@ class OpinionTests(CurationTestCase):
     def test_ready_made_lines_that_someone_answered_stay(self):
         self.room(None)
         line = Paper.objects.filter(wall=self.owner, kind=Paper.NOTE, author=None).first()
-        clipping = Paper.objects.create(kind=Paper.REVIEW, wall=self.owner, critic="hiss", favorite=self.album, text="Old", paper="newsprint", pen="felt", hand="typed")
+        clipping = Paper.objects.create(kind=Paper.REVIEW, wall=self.owner, critic="ottoline", favorite=self.album, text="Old", paper="newsprint", pen="felt", hand="typed")
         self.write(self.guest, on=clipping.pk)
         self.send("publish")
         texts = [text for _, _, text in self.said()]
@@ -150,7 +150,7 @@ class OpinionTests(CurationTestCase):
         self.send("publish")
         self.said()
         self.send("save", note="Better.", review="", headline="")
-        self.assertEqual(self.said(), [("note", "Delphine Crust", "Better.")])
+        self.assertEqual(self.said(), [("note", "Gordon Pell", "Better.")])
 
     def test_what_an_owner_threw_away_stays_away(self):
         self.send("publish")
@@ -169,7 +169,7 @@ class OpinionTests(CurationTestCase):
         self.assertIn(NOTE, [text for _, _, text in self.said()])
 
     def test_no_more_than_two_critics_on_one_album(self):
-        for critic in ("crust", "hiss", "moth"):
+        for critic in ("gordon", "ottoline", "abel"):
             self.send("publish", critic=critic, note=f"By {critic}", headline="", review="")
         first = self.said()
         self.assertEqual(len(first), 2)
@@ -197,13 +197,14 @@ class OpinionTests(CurationTestCase):
     def test_it_can_still_be_changed_when_the_album_is_less_popular(self):
         self.send("save")
         with override_settings(CURATED_WALLS=9):
-            self.assertEqual(self.client.get(f"/curator/{self.group}/crust/").status_code, 200)
-            self.assertEqual(self.client.get(f"/curator/{self.group}/moth/").status_code, 404)
+            self.assertEqual(self.client.get(f"/curator/{self.group}/gordon/").status_code, 200)
+            self.assertEqual(self.client.get(f"/curator/{self.group}/abel/").status_code, 404)
 
     def test_unknown_critics_and_albums(self):
         self.as_user(self.curator)
-        self.assertEqual(self.client.get(f"/curator/{self.group}/nobody/").status_code, 404)
-        self.assertEqual(self.client.get(f"/curator/{uuid4()}/crust/").status_code, 404)
+        for key in ("nobody", "pip"):  # Pip belongs to the cast, but doesn't review yet
+            self.assertEqual(self.client.get(f"/curator/{self.group}/{key}/").status_code, 404)
+        self.assertEqual(self.client.get(f"/curator/{uuid4()}/gordon/").status_code, 404)
 
 
 PAGE = """
@@ -260,7 +261,7 @@ class PressTests(SimpleTestCase):
 class ClosenessTests(SimpleTestCase):
     def test_everyone_has_someone_else_to_argue_with(self):
         for key, critic in CRITICS.items():
-            self.assertIn(critic.rival, CRITICS)
+            self.assertIn(critic.rival, REVIEWERS if critic.reviews else CRITICS)
             self.assertNotEqual(critic.rival, key)
 
     def test_from_nothing_to_everything(self):

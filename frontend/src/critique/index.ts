@@ -336,7 +336,7 @@ export class Critique {
         paper: { ...e, kind: "review" }, notes: [], heading: `Left inside ${album.title} by someone who had it before`,
         actions: [{ text: `Follow it to ${e.username}’s wall`, run: () => { this.desk.close(); this.around.visit(e.username, e.album); } }],
       })),
-      ...cut.map((paper) => leaf(paper, `A clipping, folded into ${album.title}`, [stick(paper), ...(this.mine ? [this.throwing(paper)] : [])])),
+      ...cut.map((paper) => leaf(paper, `A page, folded into ${album.title}`, [stick(paper), ...(this.mine ? [this.throwing(paper)] : [])])),
     ];
   }
   private throwing(paper: Paper): Action {

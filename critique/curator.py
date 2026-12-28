@@ -7,7 +7,7 @@ from django.shortcuts import redirect
 from django.views.generic import FormView, TemplateView
 
 from critique import curation
-from critique.house import CRITICS
+from critique.cast import CRITICS, REVIEWERS
 from critique.models import Opinion
 from critique.stationery import LENGTHS, TITLE, BadPaperError, read_text
 
@@ -71,7 +71,7 @@ class OpinionView(CuratorMixin, FormView):
 
     def _load(self):
         group, key = self.kwargs["group"], self.kwargs["critic"]
-        if key not in CRITICS:
+        if key not in REVIEWERS:
             raise Http404
         self.candidate = next(iter(curation.get_candidates([group])), None)
         self.opinion = Opinion.objects.filter(critic=key, release_group=group).first()

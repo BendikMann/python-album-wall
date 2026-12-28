@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from chronology.models import FavoriteAlbum
 from critique import house, stationery
+from critique.cast import introduce
 from critique.models import Paper
 
 EACH_HOUR = 40
@@ -206,16 +207,17 @@ def critique_as_json(wall, viewer):
 
 def paper_as_json(paper, viewer):
     yours = paper.author_id is not None and paper.author_id == viewer.pk
+    critic, job = introduce(paper.critic)
     return {
         "id": paper.pk,
         "kind": paper.kind,
         "album": paper.favorite_id,
         "on": paper.on_id,
         "by": {
-            "name": paper.author.get_username() if paper.author_id else house.CRITICS[paper.critic].name,
+            "name": paper.author.get_username() if paper.author_id else critic,
             "is_you": yours,
             # Real people have none, so nobody can be taken for a critic.
-            "house": None if paper.author_id else house.CRITICS[paper.critic].writes_for,
+            "house": None if paper.author_id else job,
         },
         "title": paper.title,
         "text": paper.text,

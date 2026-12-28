@@ -9,7 +9,8 @@ from django.utils import timezone
 
 from chronology.models import Album, FavoriteAlbum
 from critique import press
-from critique.house import CRITICS, opinion_occasion
+from critique.cast import CRITICS, REVIEWERS
+from critique.house import opinion_occasion
 from critique.models import AlbumPress, HouseVisit, Opinion, Paper
 from critique.stationery import LENGTHS
 from discovery.matching import _terms
@@ -42,7 +43,7 @@ class Candidate:
 
     def critics(self):
         """[(key, critic, closeness)], the one with the most similar taste first."""
-        found = [(key, critic, closeness(critic.taste, self.genres)) for key, critic in CRITICS.items()]
+        found = [(key, CRITICS[key], closeness(CRITICS[key].taste, self.genres)) for key in REVIEWERS]
         return sorted(found, key=lambda item: -item[2])
 
 
@@ -85,11 +86,12 @@ def get_desk():
         return {"opinion": opinion, "critic": CRITICS[opinion.critic], "candidate": candidate}
 
     # An opinion can outlive its critic, or the last wall with the album.
-    shown = [described(opinion) for opinion in written if opinion.critic in CRITICS and opinion.release_group in by_group]
+    shown = [described(opinion) for opinion in written if opinion.critic in REVIEWERS and opinion.release_group in by_group]
     return {
         "suggestions": _suggest(popular, taken)[:MOST_SUGGESTIONS],
         "drafts": [item for item in shown if not item["opinion"].published_at],
         "published": [item for item in shown if item["opinion"].published_at],
+        "cast": CRITICS.values(),
         "waiting": [candidate for candidate in candidates if not candidate.is_ready][:MOST_WAITING],
         "needed_walls": settings.CURATED_WALLS,
         "needed_reviews": settings.CURATED_REVIEWS,
@@ -152,13 +154,14 @@ def write_brief(candidate, critic):
     album = candidate.album
     tracks = [track for disc in album.discs for side in disc["sides"] for track in side["tracks"]]
     lines = [
-        f"Write as {critic.name}, a made-up music critic for {critic.writes_for}.",
+        f"Write as {critic.name}, a made-up person who reviews albums on a website. Their job: {critic.job}.",
         "",
         f"Who they are: {critic.character}",
         f"The question they ask of every record: {critic.asks}",
         f"What they always do: {critic.move}",
         f"What they love: {critic.loves}",
         f"What they can't hear: {critic.cannot_hear}",
+        "On their own wall: " + "; ".join(f"{title} by {artist} ({year})" for title, artist, year in critic.wall),
         f"How they write: {critic.voice}",
         f"Their humor: {critic.humor}",
         "",

@@ -9,12 +9,14 @@
 {% block content %}
 <section class="note">
   <h1>{{ critic.name }}</h1>
+  <p>{{ critic.job|capfirst }}</p>
   <p>{{ critic.character }}</p>
   <dl class="facts">
     <dt>Asks</dt><dd>{{ critic.asks }}</dd>
     <dt>Always</dt><dd>{{ critic.move }}</dd>
     <dt>Loves</dt><dd>{{ critic.loves }}</dd>
     <dt>Can’t hear</dt><dd>{{ critic.cannot_hear }}</dd>
+    <dt>Wall</dt><dd>{% for title, artist, year in critic.wall %}{% if forloop.last %}Secretly: {% endif %}<cite>{{ title }}</cite>{% if forloop.revcounter == 2 %}. {% elif not forloop.last %}, {% endif %}{% endfor %}</dd>
     <dt>Writes</dt><dd>{{ critic.voice }}</dd>
     <dt>Humor</dt><dd>{{ critic.humor }}</dd>
   </dl>

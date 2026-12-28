@@ -42,6 +42,19 @@
 </section>
 {% endif %}
 
+<section>
+  <h2 class="painted">The cast</h2>
+  <p class="said">All of them are made up. Each one asks something different of every record.</p>
+  <ul class="slips">
+    {% for critic in cast %}
+    <li><p><strong>{{ critic.name }}</strong>, {{ critic.job }}</p>
+      <p>“{{ critic.asks }}”</p>
+      <p class="small">{% for title, artist, year in critic.wall %}{% if forloop.last %}Secretly: {% endif %}<cite>{{ title }}</cite>{% if forloop.revcounter == 2 %}. {% elif not forloop.last %}, {% endif %}{% endfor %}</p>
+      {% if not critic.reviews %}<p class="small">Doesn’t review yet.</p>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+
 {% if waiting %}
 <section>
   <h2 class="painted">Not yet</h2>
