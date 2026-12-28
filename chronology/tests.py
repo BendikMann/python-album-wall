@@ -331,8 +331,10 @@ class PermanentWallTests(FakeMusicBrainz, TestCase):
         release = uuid4()
         self.unavailable.add(release)
         body = {"release": release, "release_group": uuid4()}
-        self.client.post(reverse("favorites-api"), body, content_type="application/json")
+        hung = self.client.post(reverse("favorites-api"), body, content_type="application/json").json()
         self.assertEqual((self._wall()["stacks"], self._wall()["unplaced"]), ([], 1))
+        # The wall draws it at once, and needs colors for that.
+        self.assertEqual(set(hung["palette"]), {"background", "ink", "accent"})
 
         self.unavailable.clear()
         Album.objects.update(last_failure=timezone.now() - timedelta(minutes=6))

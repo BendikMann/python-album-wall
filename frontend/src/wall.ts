@@ -779,7 +779,10 @@ export class AlbumWall {
     this.leaving.delete(sleeve);
     sleeve.dispose();
     if (!stack.sleeves.length) {
+      // An album that was taken down in the meantime is found by the number of its stack, which may change here.
+      const inHand = this.held && this.stacks[this.held.stack];
       this.stacks = this.stacks.filter((s) => s !== stack);
+      if (this.held && inHand) this.held.stack = this.stacks.indexOf(inHand);
       this.arrange();
       this.resize();
     }
@@ -1021,7 +1024,8 @@ export class AlbumWall {
     }
     if (t.wait > 0) return;
     if (!s) {
-      const near = this.stacks.map((_, i) => i).filter((i) => i !== t.last && this.stacks[i].sleeves.length > 0 && Math.abs(this.stacks[i].x - this.scroll) < 2.6);
+      // Not the same one twice in a row, unless it is the only one on the wall.
+      const near = this.stacks.map((_, i) => i).filter((i) => (i !== t.last || this.stacks.length === 1) && this.stacks[i].sleeves.length > 0 && Math.abs(this.stacks[i].x - this.scroll) < 2.6);
       if (!near.length) { t.wait = 5; return; }
       t.last = near[Math.floor(Math.random() * near.length)];
       this.take(t.last);
@@ -1166,7 +1170,9 @@ export class AlbumWall {
       }
       for (const [sleeve, map] of sharp) sharp.set(sleeve, sleeve.swapFront(map)!);
       const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.1, 80);
-      camera.position.set((this.layout.left + this.layout.right) / 2 + plan.x, plan.y, plan.height / 2 / TAN);
+      // The middle of the records, which is not the middle of a room that is wider than they need.
+      const across = shown.length ? Math.max(...shown.map((s) => s.x)) : this.layout.right;
+      camera.position.set((this.layout.left + across) / 2 + plan.x, plan.y, plan.height / 2 / TAN);
       this.aimLamp(this.layout);
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);

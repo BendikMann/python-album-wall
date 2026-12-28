@@ -91,6 +91,11 @@ class WritingTests(CritiqueTestCase):
                 self.assertEqual(response.status_code, 400, response.content)
         for raw in ("[]", "{", '{"kind": "note", "spot": {"x": NaN}}', "x" * 100_001):
             self.assertEqual(self.client.post("/api/walls/owner/papers/", raw, content_type="application/json").status_code, 400)
+        # JSON has no limit to the size of a whole number, and such a number can't be compared with a float.
+        for spot in ('{"x": 1%s, "y": 0, "turn": 0}' % ("0" * 400), '{"x": 0, "y": 0, "turn": -1%s}' % ("0" * 400)):
+            raw = '{"kind": "note", "text": "Hm.", "look": {"paper": "yellow", "pen": "felt", "hand": "rushed"}, "album": %d, "spot": %s}'
+            response = self.client.post("/api/walls/owner/papers/", raw % (self.album.pk, spot), content_type="application/json")
+            self.assertEqual(response.status_code, 400, response.content)
 
     def test_a_note_needs_something_on_this_wall_to_stick_to(self):
         other = self.hang(self.guest)

@@ -15,6 +15,7 @@ export class Bin {
   #frame = 0;
   #last = 0;
   #wheel = 0;
+  #gone = new AbortController();
 
   constructor(node, canvas, { onTurn, onPull }) {
     this.node = node;
@@ -22,6 +23,13 @@ export class Bin {
     this.onTurn = onTurn;
     this.onPull = onPull;
     this.#listen();
+  }
+
+  /** Stops listening to the page, when the crate is put away. */
+  remove() {
+    this.#gone.abort();
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
   }
 
   get current() { return this.records[this.at]; }
@@ -87,6 +95,8 @@ export class Bin {
       if (event.target.closest("form, .crate-tag")) return;
       start = { x: event.clientX, y: event.clientY, at: this.at };
     });
+    // These are on the page, which is still there after the crate is closed.
+    const signal = this.#gone.signal;
     addEventListener("pointermove", (event) => {
       if (!start || !event.buttons) { start = null; return; }
       // Pulling a record towards you is down on the screen. Sideways works too, as people swipe like that.
@@ -94,12 +104,12 @@ export class Bin {
       const way = Math.abs(down) > Math.abs(left) ? down : left;
       if (Math.abs(way) > 10) this.#dragged = true;
       if (this.#dragged) this.go(start.at + Math.trunc(way / 36));
-    });
-    addEventListener("pointerup", () => (start = null));
+    }, { signal });
+    addEventListener("pointerup", () => (start = null), { signal });
   }
 
   #wake() {
-    if (this.#frame) return;
+    if (this.#frame || this.#gone.signal.aborted) return;
     this.#last = performance.now();
     this.#frame = requestAnimationFrame(this.#tick);
   }

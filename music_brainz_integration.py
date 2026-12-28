@@ -411,19 +411,24 @@ def _get_from_website(mbid: UUID) -> Union[Release, None]:
     )
 
 
+# What the Cover Art Archive has. Anything else would become part of the address that is asked for.
+_COVER_SIZES = (250, 500, 1200)
+_COVER_IDS = re.compile(r"front|back|\d{1,20}")
+
+
 def get_cover_art(album_id, coverid='front', size=500) -> tuple[bytes, str]:
     try:
         size_int = int(size)
     except (TypeError, ValueError):
         size_int = 500
-
-    size_str = str(size_int)
+    if size_int not in _COVER_SIZES:
+        size_int = 500
 
     try:
+        if not _COVER_IDS.fullmatch(str(coverid)):
+            raise ValueError("There is no such image of a release.")
         # MusicBrainz/CAA wants the dashes
-        album_id = str(uuid.UUID(album_id))
-        return musicbrainzngs.get_image(album_id, coverid, size_str), "image/jpeg"
+        album_id = str(uuid.UUID(str(album_id)))
+        return musicbrainzngs.get_image(album_id, coverid, str(size_int)), "image/jpeg"
     except Exception:
         return _build_placeholder_cover_art(size_int), "image/svg+xml"
-
-

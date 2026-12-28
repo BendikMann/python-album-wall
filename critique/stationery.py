@@ -58,11 +58,20 @@ def read_doodle(value):
     return strokes
 
 
+def _is_finite(number):
+    if type(number) not in (int, float):
+        return False
+    try:
+        return math.isfinite(number)
+    except OverflowError:  # a whole number with hundreds of digits
+        return False
+
+
 def read_spot(value):
     """Notes may hang over the edge of what they are on, but have to touch it."""
     spot = value if isinstance(value, dict) else {}
     numbers = [spot.get(name) for name in ("x", "y", "turn")]
-    if any(type(n) not in (int, float) or not math.isfinite(n) for n in numbers):
+    if not all(_is_finite(n) for n in numbers):
         raise BadPaperError("Choose where to stick it.")
     x, y, turn = numbers
     return {

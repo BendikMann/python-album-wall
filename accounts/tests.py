@@ -125,6 +125,15 @@ class UsernameTests(TestCase):
                 self.assertTrue(self.client.login(username="old@example.com", password="secret123"))
                 user.delete()
 
+    def test_the_address_of_an_older_account_cannot_be_signed_up_again(self):
+        # Otherwise two accounts have the same address once the older one picks a username, and only one can log in.
+        User.objects.create_user(username="old@example.com", password="secret123")
+
+        response = self._sign_up("newcomer", email="Old@Example.com")
+
+        self.assertIn("email", response.context["form"].errors)
+        self.assertFalse(User.objects.filter(username="newcomer").exists())
+
     def test_older_account_cannot_pick_a_taken_username(self):
         User.objects.create_user(username="taken")
         user = User.objects.create_user(username="old@example.com")

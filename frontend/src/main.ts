@@ -54,7 +54,7 @@ async function start() {
 
   let wall: AlbumWall, critique: Critique | undefined;
   try {
-    wall = new AlbumWall($<HTMLCanvasElement>("view"), data, { held: showHeld, exitDisplay: () => { if (!alwaysOn) display("wall"); }, changed: () => { listStacks(); critique?.changed(); }, left: () => critique?.leave() });
+    wall = new AlbumWall($<HTMLCanvasElement>("view"), data, { held: showHeld, exitDisplay: () => { if (!alwaysOn) display("wall"); }, changed: () => { listStacks(); critique?.changed(); if (src) void latecomers(wall); }, left: () => critique?.leave() });
   } catch {
     return say("This wall is drawn in 3D, and this browser has WebGL turned off or doesn't support it.");
   }
@@ -102,7 +102,8 @@ async function start() {
   function choose(id: string) {
     wall.setStyle(id);
     paint(id);
-    if (src) { if (wall.contents.owner.is_you) saveSetting(id); }
+    // Remembered here too, or the next look at the server on display would hang everything again.
+    if (src) { if (wall.contents.owner.is_you) { saveSetting(id); wall.contents.setting = id; } }
     else try { localStorage.setItem("album-wall-style", id); } catch { /* only a convenience */ }
   }
   function paint(id: string) {
@@ -267,19 +268,30 @@ async function start() {
       visit: (username, album) => visit(username).then(() => { if (album) wall.open(album); }).catch(() => location.assign(`/users/${encodeURIComponent(username)}/${album ? `?record=${album}` : ""}`)),
       me: host.dataset.name ?? null, join: join ?? "/",
     });
+    // An album from ?record= is in hand before this has loaded, and so is one that someone took down quickly.
+    if (holding) critique.held(holding);
   }
   if (crate) offerUndo(crate).catch(() => {}); // without the tag, the wall still works
   await latecomers(wall);
 }
 
-/** While the server is still fetching covers, asks again, less often each time. */
+/**
+ * While the server is still fetching covers, asks again, less often each time. It starts over when the wall
+ * changes, because a record that was just hung, or another person's wall, may be waiting for covers too.
+ */
+let asking = 0;
 async function latecomers(wall: AlbumWall) {
+  const mine = ++asking;
   const waiting = (w: Wall) => w.stacks.some((s) => s.albums.some((a) => !a.complete));
+  const albums = (w: Wall) => w.stacks.flatMap((s) => s.albums.map((a) => a.id)).join();
   for (let wait = 6; wait < 200 && waiting(wall.contents); wait *= 2) {
     await new Promise((r) => setTimeout(r, wait * 1000));
+    if (mine !== asking) return;
     const { username } = wall.contents.owner;
     const next = await loadWall(`/api/walls/${encodeURIComponent(username)}/`).catch(() => null);
-    if (next && wall.contents.owner.username === username) await wall.refresh(next);
+    if (mine !== asking) return;
+    // refresh() is for the same albums. An answer from before one was hung or taken back would undo that here.
+    if (next && wall.contents.owner.username === username && albums(next) === albums(wall.contents)) await wall.refresh(next);
   }
 }
 

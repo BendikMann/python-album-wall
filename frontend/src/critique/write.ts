@@ -25,18 +25,21 @@ export const finished = (key: string) => unfinished.delete(key);
 export interface Task { kind: Kind; key: string; me: string; heading: string; hint: string; button: string; before?: Unfinished }
 
 /** Builds the desk. `done` gets what was written, and where the paper is. */
-export function writer({ kind, key, me, heading, hint, button, before }: Task, done: (written: Unfinished, paper: HTMLElement) => void) {
+export function writer({ kind, key, me, heading, hint, button, before }: Task, done: (written: Unfinished, paper: HTMLElement) => void | Promise<void>) {
   const state: Unfinished = unfinished.get(key) ?? before ?? { text: "", title: "", look: lastLook(kind), doodle: [] };
   const isNote = kind === "note", root = el(`<section class="writing ${kind}">
-    <h2>${heading}</h2>
+    <h2></h2>
     <div class="blotter"></div>
     <div class="tools">
       <div class="mode" role="group" aria-label="What to do"><button data-mode="write" aria-pressed="true">Write</button><button data-mode="draw" aria-pressed="false">Draw</button><button class="undo" hidden>Undo line</button></div>
       <div class="papers" role="group" aria-label="Paper"></div>
       <div class="pens" role="group" aria-label="Pen"></div>
       <div class="hands" role="group" aria-label="Handwriting"></div>
-      <div class="finish"><button class="done">${button}</button><small></small></div>
+      <div class="finish"><button class="done"></button><small></small></div>
     </div></section>`);
+  // The heading has the title of an album or of a review, which anyone can write. As text, it can't become part of the page.
+  root.querySelector("h2")!.textContent = heading;
+  root.querySelector(".done")!.textContent = button;
   root.querySelector("small")!.textContent = hint;
   const $ = <T extends HTMLElement = HTMLElement>(what: string) => root.querySelector<T>(what)!;
 
@@ -129,7 +132,7 @@ export function writer({ kind, key, me, heading, hint, button, before }: Task, d
   let stroke: Stroke | null = null;
   const at = (e: PointerEvent) => { const r = over.getBoundingClientRect(); return [clamp(Math.round(((e.clientX - r.left) / r.width) * 1000), 0, 1000), clamp(Math.round(((e.clientY - r.top) / r.height) * 1000), 0, 1000)]; };
   over.onpointerdown = (e) => {
-    if (e.button || state.doodle.length >= MOST_STROKES) return;
+    if (e.button || state.doodle.length >= MOST_STROKES || state.doodle.reduce((n, s) => n + s.line.length / 2, 0) >= MOST_POINTS) return;
     e.preventDefault();
     over.setPointerCapture(e.pointerId);
     stroke = { pen: state.look.pen, size: 2, line: at(e) };
@@ -147,7 +150,14 @@ export function writer({ kind, key, me, heading, hint, button, before }: Task, d
   };
   over.onpointerup = over.onpointercancel = () => { stroke = null; keep(); };
 
-  $(".done").onclick = () => { keep(); done({ ...state, text: state.text.trim() }, paper); };
+  // A second click while the first is on its way would send it twice.
+  let sending = false;
+  $(".done").onclick = async () => {
+    if (sending) return;
+    sending = true;
+    keep();
+    try { await done({ ...state, text: state.text.trim() }, paper); } finally { sending = false; }
+  };
   return {
     root,
     /** To be called once it is on the page, because writing is measured there. */

@@ -305,6 +305,21 @@ class TestMusicBrainzIntegration(unittest.TestCase):
         self.assertEqual(content_type, "image/svg+xml")
         self.assertIn(b"Cover not found", response)
 
+    @patch("music_brainz_integration.musicbrainzngs.get_image", return_value=b"cover")
+    def test_get_cover_art_only_asks_for_images_that_can_exist(self, get_image):
+        release = str(uuid4())
+        for coverid, size in (("../../release-group/x/front", 500), ("front/..", 500), ("", 500), ("front-250", 500)):
+            with self.subTest(coverid=coverid):
+                self.assertEqual(music_brainz_integration.get_cover_art(release, coverid, size)[1], "image/svg+xml")
+        get_image.assert_not_called()
+
+        for size in ("99999999999", "-5", "x", None):
+            with self.subTest(size=size):
+                self.assertEqual(music_brainz_integration.get_cover_art(release, "back", size), (b"cover", "image/jpeg"))
+                get_image.assert_called_with(release, "back", "500")
+        music_brainz_integration.get_cover_art(release, "12345", "1200")
+        get_image.assert_called_with(release, "12345", "1200")
+
 
 if __name__ == "__main__":
     unittest.main()

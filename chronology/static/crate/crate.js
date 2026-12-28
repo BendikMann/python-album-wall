@@ -58,6 +58,7 @@ class Crate {
       this.#search?.abort();
       clearTimeout(this.#typing);
       this.#tag?.moveTo(document.body);
+      this.bin.remove();
       this.node.remove();
       window.visualViewport?.removeEventListener("resize", this.#fit);
       window.visualViewport?.removeEventListener("scroll", this.#fit);
