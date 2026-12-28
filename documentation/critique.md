@@ -23,9 +23,9 @@ again goes in the bin, and its notes move to the new one. Notes on a page that i
 
 ## The critics
 
-`critique/house.py` has the critics and everything they say. Nothing is generated: a line is picked by what is really on the
-wall. The first visit to a wall lets them in. After that they only look at what is new, and `HouseVisit` remembers what they
-have been to, so a note that was thrown away stays away.
+`critique/house.py` has the critics, with their character and taste, and their ready-made lines. A line is picked by what
+is really on the wall. The first visit to a wall lets them in. After that they only look at what is new, and `HouseVisit`
+remembers what they have been to, so a note that was thrown away stays away.
 
 - The newest album always gets a note, and most others do too. Some have a review clipped from a magazine.
 - Critics take turns, and don't tell the same joke twice on a wall while there are others left.
@@ -35,6 +35,29 @@ have been to, so a note that was thrown away stays away.
 someone is.
 
 They have a magazine under their name, which people never do, so nobody can be taken for a critic or the other way around.
+
+## The curator's desk
+
+Albums that many people have deserve better than a ready-made line. At `/curator/` a persona curator writes what a critic
+says about them: a sticky note, a review or both. To give someone that role, or take it away:
+
+```
+python manage.py curator <username>
+python manage.py curator <username> --remove
+```
+
+- **Suggestions** are pairs of a critic and an album. The album has to be on 3 walls and have 3 published reviews to read
+  first. `CURATED_WALLS` and `CURATED_REVIEWS` in `.env` change that. The critic whose taste is closest to its genres comes
+  first, then the one who is furthest away.
+- **Published reviews** are found through MusicBrainz and the box with reviews on the album's Wikipedia page
+  (`critique/press.py`). Only their names and addresses are saved. Albums without such a page have to wait.
+- **Write it with Claude** has a text to copy into a chat, with the persona, the album and the reviews. The site itself
+  doesn't ask an AI anything.
+- **Once published,** it hangs on every wall with the album from the next time that wall is opened, instead of the ready-made
+  lines. Those stay if someone stuck a note on them. No more than two critics speak about one album on one wall.
+- **Changes** reach all walls at once. What an owner threw away doesn't come back.
+
+All other albums keep the ready-made lines.
 
 ## Requests
 
@@ -72,7 +95,9 @@ thing, are at the top of `critique/papers.py`.
 | --- | --- |
 | `critique/papers.py` | Who may write, move, read and throw away what |
 | `critique/stationery.py` | What can be written on and with |
-| `critique/house.py` | The critics |
+| `critique/house.py` | The critics, and what they do on a wall |
+| `critique/curation.py`, `curator.py` | The curator's suggestions and pages |
+| `critique/press.py` | Finding published reviews |
 | `frontend/src/critique/index.ts` | What happens when, from a tap to the server |
 | `frontend/src/critique/stuck.ts` | Notes on covers, and pages that stick out of sleeves |
 | `frontend/src/critique/room.ts`, `board.ts` | The mail tray, the bin and pinned letters |

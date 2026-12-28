@@ -1,19 +1,20 @@
 """The house critics: made-up people who make sure that every wall gets talked about.
 
-Everything they say is written here. A line is picked by what is really on the wall, and each one is about the
-records, the years or the wall. Never about who someone is.
+For albums on many walls, a curator writes what they say (critique/curation.py). For all others it is written here: a line
+is picked by what is really on the wall, and each one is about the records, the years or the wall. Never about who
+someone is.
 """
 import hashlib
 import re
-from collections import Counter
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from random import Random
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from chronology.favorites import get_stacks
-from critique.models import HouseVisit, Paper
+from critique.models import HouseVisit, Opinion, Paper
 from critique.stationery import LENGTHS
 
 
@@ -24,15 +25,60 @@ class Critic:
     paper: str
     pen: str
     hand: str
+    # For the curator, and for whoever helps them write.
+    character: str
+    loves: str
+    cannot_hear: str
+    voice: str
+    # How much each genre is theirs. It decides which albums they are suggested for.
+    taste: dict = field(hash=False)
 
 
 CRITICS = {
-    "crust": Critic("Delphine Crust", "Sleeve Notes Quarterly", "card", "ballpoint", "careful"),
-    "hiss": Critic("Professor Hiss", "The Journal of Surface Noise", "yellow", "red", "rushed"),
-    "clerk": Critic("The Clerk", "The record counter", "receipt", "felt", "typed"),
-    "vantongeren": Critic("Odo van Tongeren", "Gatefold & Garden", "napkin", "violet", "neat"),
-    "moth": Critic("Moth", "a zine you haven't heard of", "pink", "felt", "loud"),
+    "crust": Critic(
+        "Delphine Crust", "Sleeve Notes Quarterly", "card", "ballpoint", "careful",
+        "Wrote jingles for twenty years and still thinks in thirty-second pieces. Precise, a little vain, and impossible to fool about a tune.",
+        "A melody you can carry home, a key change that was earned, a song that leaves early.",
+        "Anything without a chorus. She calls it “the introduction”.",
+        "Neat cards with timings on them.",
+        {"pop": 1, "power pop": 1, "pop rock": 0.8, "synth-pop": 0.8, "baroque pop": 0.8, "indie pop": 0.8, "dance-pop": 0.7, "disco": 0.4, "sophisti-pop": 0.4, "noise pop": 0.3},
+    ),
+    "hiss": Critic(
+        "Professor Hiss", "The Journal of Surface Noise", "yellow", "red", "rushed",
+        "Believes that a perfect recording is a kind of lie. Excitable and scholarly, and hasn't noticed a lyric in forty years.",
+        "Tape, feedback, echo, and the moment a sound falls apart.",
+        "Words. He is always told that there are some.",
+        "Lab notes in red pen, with measurements that nobody asked for.",
+        {"shoegaze": 1, "ambient": 1, "drone": 1, "dub": 0.9, "noise pop": 0.8, "noise": 0.8, "dream pop": 0.8, "slowcore": 0.6, "experimental": 0.6, "post-rock": 0.5, "electronic": 0.3},
+    ),
+    "clerk": Critic(
+        "The Clerk", "The record counter", "receipt", "felt", "typed",
+        "Has stood behind the counter since before you were born, and sold everyone else here their records. Praise from them is one word long.",
+        "A bass line that knows where it is going, a drummer who leaves space, a good sample.",
+        "Atmosphere. It does not scan at the till.",
+        "Receipts, in capitals. Every verdict is itemized.",
+        {"funk": 1, "hip hop": 1, "soul": 1, "neo soul": 0.8, "jazz rap": 0.7, "boom bap": 0.7, "contemporary r&b": 0.7, "disco": 0.5, "instrumental hip hop": 0.5, "reggae": 0.5},
+    ),
+    "vantongeren": Critic(
+        "Odo van Tongeren", "Gatefold & Garden", "napkin", "violet", "neat",
+        "A gardener who thinks an album should be walked through from gate to gate. Generous, pompous and endlessly patient.",
+        "Ambition, side-long pieces, a sleeve that folds out.",
+        "Brevity. Anything under thirty minutes is “a cutting”.",
+        "Long sentences about plants and weather, on a napkin that runs out.",
+        {"progressive rock": 1, "art rock": 1, "spiritual jazz": 0.9, "jazz": 0.8, "jazz fusion": 0.8, "art pop": 0.7, "psychedelic rock": 0.7, "avant-prog": 0.6, "chamber folk": 0.5, "post-rock": 0.5},
+    ),
+    "moth": Critic(
+        "Moth", "a zine you haven't heard of", "pink", "felt", "loud",
+        "Runs a zine from a kitchen table and has no patience. The rudest of them and the first to be moved, which they never admit in the same sentence.",
+        "Conviction, screaming that means something, records made with no money.",
+        "Polish. Anything tidy is suspicious.",
+        "Lower case, short, with one word in capitals.",
+        {"punk": 1, "punk rock": 1, "hardcore punk": 1, "post-punk": 0.9, "industrial": 0.9, "industrial hip hop": 0.9, "noise rock": 0.9, "horrorcore": 0.7, "trap metal": 0.7, "metal": 0.6, "riot grrrl": 0.8},
+    ),
 }
+
+# How many of them speak about the same album on one wall, when a curator wrote for more.
+CRITICS_ON_ONE_ALBUM = 2
 
 # ---- Notes on albums ----------------------------------------------------------
 
@@ -199,6 +245,11 @@ class _Wall:
         papers = Paper.objects.filter(wall=owner, author=None)
         self.critics = Counter(papers.filter(kind=Paper.NOTE).values_list("critic", flat=True))
         self.clippings = papers.filter(kind=Paper.REVIEW).count()
+        self.opinions = defaultdict(list)
+        groups = {favorite.release_group for _, stack in self.stacks for favorite, _ in stack}
+        for opinion in Opinion.objects.filter(published_at__isnull=False, release_group__in=groups).order_by("pk"):
+            if opinion.critic in CRITICS:
+                self.opinions[opinion.release_group].append(opinion)
 
     def next_critic(self, random):
         """They take turns, so that no one of them does all the talking."""
@@ -242,8 +293,9 @@ def visit(owner):
     newest = max((favorite.pk for _, stack in wall.stacks for favorite, _ in stack), default=None)
     for year, stack in wall.stacks:
         for place, (favorite, _) in enumerate(stack):
-            if f"album {favorite.pk}" not in seen:
+            if f"album {favorite.pk}" not in seen and favorite.release_group not in wall.opinions:
                 todo.append((f"album {favorite.pk}", _notes(year, stack, place, favorite.pk == newest)))
+    todo += _curated(wall, seen)
     for occasion, write in todo:
         try:
             with transaction.atomic():
@@ -256,6 +308,53 @@ def visit(owner):
                 record.save(update_fields=["line"])
         except IntegrityError:
             continue  # someone else opened the wall at the same moment, and it was done for them
+
+
+def _curated(wall, seen):
+    """What curators wrote about the albums on this wall. An album that hangs here twice gets it once."""
+    first = {}
+    for _, stack in wall.stacks:
+        for favorite, _ in stack:
+            known = first.setdefault(favorite.release_group, favorite)
+            if favorite.pk < known.pk:
+                first[favorite.release_group] = favorite
+    todo = []
+    for group, opinions in wall.opinions.items():
+        favorite = first[group]
+        # Other walls with this album may hear from other critics.
+        Random(f"{wall.owner.pk} {group}").shuffle(opinions)
+        been = [o for o in opinions if any(opinion_occasion(o, kind, favorite.pk) in seen for kind in (Paper.NOTE, Paper.REVIEW))]
+        opinions = (been + [o for o in opinions if o not in been])[:max(len(been), CRITICS_ON_ONE_ALBUM)]
+        for place, opinion in enumerate(opinions):
+            for kind, text in ((Paper.NOTE, opinion.note), (Paper.REVIEW, opinion.review)):
+                occasion = opinion_occasion(opinion, kind, favorite.pk)
+                if text and occasion not in seen:
+                    todo.append((occasion, _hang(opinion, kind, favorite, place)))
+    return todo
+
+
+def opinion_occasion(opinion, kind, favorite_id):
+    return f"opinion {opinion.pk} {kind} {favorite_id}"
+
+
+def _hang(opinion, kind, favorite, place):
+    def write(random, wall, used):
+        # It takes the place of the ready-made lines, unless someone has already answered those.
+        Paper.objects.filter(
+            wall=wall.owner, author=None, opinion=None, favorite=favorite, binned_at=None, notes=None
+        ).delete()
+        if kind == Paper.REVIEW:
+            return [_by(
+                opinion.critic, kind=kind, favorite=favorite, opinion=opinion, title=opinion.headline, text=opinion.review,
+                paper="newsprint", pen="felt", hand="typed",
+            )], ""
+        side = -1 if place % 2 else 1
+        return [_by(
+            opinion.critic, kind=kind, favorite=favorite, opinion=opinion, text=opinion.note,
+            x=round(side * random.uniform(0.27, 0.36), 3), y=round(random.uniform(-0.36, -0.2), 3),
+            turn=round(random.uniform(-0.2, 0.2), 3),
+        )], ""
+    return write
 
 
 def _by(name, **about):

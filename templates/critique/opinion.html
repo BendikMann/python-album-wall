@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block title %}{{ critic.name }} on {{ candidate.album.title }}{% endblock %}
+{% block kind %}shelves{% endblock %}
+{% block main %} class="with-note"{% endblock %}
+
+{% block header %}<a class="button" href="{% url "curator" %}">Curator’s desk</a>{% endblock %}
+
+{% block content %}
+<section class="note">
+  <h1>{{ critic.name }}</h1>
+  <p>{{ critic.character }}</p>
+  <dl class="facts">
+    <dt>Loves</dt><dd>{{ critic.loves }}</dd>
+    <dt>Can’t hear</dt><dd>{{ critic.cannot_hear }}</dd>
+    <dt>Writes</dt><dd>{{ critic.voice }}</dd>
+  </dl>
+  <h2>Someone else?</h2>
+  <ul class="plain">
+    {% for other in others %}<li>{% if other.is_ready %}<a href="{% url "opinion" candidate.group other.key %}">{{ other.critic.name }}</a>{% else %}{{ other.critic.name }}{% endif %}{% if other.state %} ({{ other.state }}){% endif %}</li>{% endfor %}
+  </ul>
+</section>
+
+<div class="writing">
+  {% include "critique/_said.html" %}
+  <section class="sheet album">
+    <img src="{% url "album-art" candidate.album.release "front" %}?size=small" alt="">
+    <div>
+      <h2>{{ candidate.album.title }}</h2>
+      <p>{{ candidate.album.artist }}{% if candidate.album.released %}, {{ candidate.album.released.year }}{% endif %}. On {{ candidate.walls }} wall{{ candidate.walls|pluralize }}.</p>
+      {% if candidate.press %}<p>Read first: {% for review in candidate.press %}{% if review.url %}<a href="{{ review.url }}" target="_blank" rel="noopener noreferrer">{{ review.name }}</a>{% else %}{{ review.name }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    </div>
+  </section>
+
+  <form class="sheet" method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+    <div>{{ field.label_tag }}{{ field }}{% if field.name != "headline" %}<p class="small" data-left="{{ field.id_for_label }}"></p>{% endif %}{{ field.errors }}</div>
+    {% endfor %}
+    <div class="answers">
+      {% if opinion.published_at %}
+      <button class="main" name="do" value="save">Save the changes</button>
+      <button name="do" value="withdraw">Take it off the walls</button>
+      {% else %}
+      <button class="main" name="do" value="publish">Put it on the walls</button>
+      <button name="do" value="save">Keep as a draft</button>
+      {% if opinion.pk %}<button name="do" value="delete" formnovalidate>Throw it away</button>{% endif %}
+      {% endif %}
+    </div>
+    {% if opinion.published_at %}<p class="small">It hangs on {{ hanging }} wall{{ hanging|pluralize }} so far. Taking it off also removes the notes people stuck to the review.</p>{% endif %}
+  </form>
+
+  <details class="sheet">
+    <summary>Write it with Claude</summary>
+    <p>Copy this into a chat with Claude, then paste what you like above and make it yours.</p>
+    <textarea id="brief" rows="12" readonly aria-label="Brief for Claude">{{ brief }}</textarea>
+    <div class="answers"><button type="button" id="copy">Copy the brief</button></div>
+  </details>
+</div>
+<script type="module">
+  const brief = document.getElementById("brief"), copy = document.getElementById("copy");
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(brief.value); }
+    catch { brief.select(); document.execCommand("copy"); }
+    copy.textContent = "Copied";
+    setTimeout(() => { copy.textContent = "Copy the brief"; }, 2000);
+  });
+  for (const line of document.querySelectorAll("[data-left]")) {
+    const field = document.getElementById(line.dataset.left);
+    const count = () => { line.textContent = `${field.maxLength - field.value.length} characters left`; };
+    field.addEventListener("input", count);
+    count();
+  }
+</script>
+{% endblock %}

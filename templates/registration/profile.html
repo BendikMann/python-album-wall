@@ -7,7 +7,7 @@
 
 {% block header %}
 <a class="button" href="{% url "my-wall" %}">Your wall</a>
-<nav><a class="button" data-crate href="{% url "album-search" %}">Add a record</a></nav>
+<nav>{% if perms.critique.curate %}<a class="button" href="{% url "curator" %}">Curator’s desk</a>{% endif %}<a class="button" data-crate href="{% url "album-search" %}">Add a record</a></nav>
 {% endblock %}
 
 {% block content %}

@@ -1,0 +1,2 @@
+<li><a href="{% url "opinion" item.opinion.release_group item.opinion.critic %}">{{ item.critic.name }} on {{ item.candidate.album.title }}</a>
+  <p>{{ item.opinion.note|default:item.opinion.headline|default:item.opinion.review|truncatechars:140 }}</p></li>
