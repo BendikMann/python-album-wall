@@ -1,14 +1,17 @@
 from datetime import timedelta
+from importlib import import_module
 from unittest.mock import patch
 from uuid import uuid4
 
+from django.apps import apps
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 
 from chronology.models import FavoriteAlbum
 from chronology.testing import FakeMusicBrainz
-from critique import house, papers
+from critique import house, lines, papers, stationery
+from critique.cast import CRITICS, REVIEWERS
 from critique.models import HouseVisit, Paper
 
 LOOK = {"note": {"paper": "yellow", "pen": "felt", "hand": "rushed"},
@@ -270,29 +273,70 @@ class HouseTests(CritiqueTestCase):
         self.room(None)
         self.assertEqual((Paper.objects.count(), HouseVisit.objects.count()), before)
 
-    def test_a_long_wall_hears_every_line_once_and_gets_more_mail(self):
-        for _ in range(12):
+    def test_a_long_wall_hears_every_line_once_and_from_everyone(self):
+        for _ in range(20):
             self.hang(self.owner)
-        with patch("critique.house.about_album", return_value=[]):
-            texts = [paper["text"] for paper in self.room(None)["papers"] if paper["kind"] == "note"]
+        notes = [paper for paper in self.room(None)["papers"] if paper["kind"] == "note"]
+        texts = [paper["text"] for paper in notes]
         self.assertEqual(len(texts), len(set(texts)))
+        self.assertEqual({paper["by"]["name"] for paper in notes}, {CRITICS[key].name for key in REVIEWERS})
 
     def test_a_review_is_answered_once(self):
         self.as_user(self.owner)
         body = {"kind": "review", "text": "Short.", "look": LOOK["review"], "album": self.album.pk}
         answers = [self.client.post("/api/walls/owner/papers/", body, content_type="application/json").json()["answers"] for _ in range(2)]
         self.assertEqual([len(a) for a in answers], [1, 0])
-        self.assertIn(answers[0][0]["text"], house.ON_SHORT_REVIEWS)
+        self.assertIn(answers[0][0]["text"], [text for said in lines.ON_REVIEWS.values() for text in said["short"]])
 
-    def test_every_line_fits_on_its_paper(self):
-        from critique import stationery
-        for lines in (house.ANYTHING, house.ON_REVIEWS, house.ON_SHORT_REVIEWS, house.ON_LONG_REVIEWS):
-            for line in lines:
-                self.assertLessEqual(len(line), stationery.LENGTHS["note"])
-        for critic in house.CRITICS.values():
-            stationery.read_look("note", {"paper": critic.paper, "pen": critic.pen, "hand": critic.hand})
-        for text in house.YEARS.values():
+    def test_everyone_who_reviews_has_lines_that_fit(self):
+        everything = dict.fromkeys((
+            "tracks", "minutes", "long_minutes", "discs", "favorites", "times", "age", "year",
+        ), 12) | dict.fromkeys(("title", "artist", "opener", "closer", "long", "before", "instead"), "Twenty letters long.")
+        for key in REVIEWERS:
+            said = [*lines.ANYTHING[key], *(text for texts in lines.ON_REVIEWS[key].values() for text in texts)]
+            for text in said + [text.format(**everything) for text in lines.ABOUT_ALBUM[key]]:
+                self.assertLessEqual(len(text), stationery.LENGTHS["note"], text)
+            for name, parts in lines.REVIEWS[key].items():
+                for text in parts:
+                    self.assertTrue(text.format(**everything))
+                self.assertGreaterEqual(len(house._fitting(parts, {"title": "", "artist": "", "year": 0})), 2, (key, name))
+        for critic in CRITICS.values():
+            for kind, paper in (("note", critic.paper), ("review", critic.page)):
+                stationery.read_look(kind, {"paper": paper, "pen": critic.pen, "hand": critic.hand})
+        for critic, text in lines.YEARS.values():
+            self.assertIn(critic, REVIEWERS)
             text.format(years=5, first=1990, last=2000, favorite="Blue")
+
+    def test_facts_are_only_mentioned_when_they_are_true(self):
+        from collections import Counter
+        from types import SimpleNamespace
+
+        tracks = [{"title": name, "seconds": seconds} for name, seconds in (("One", 100), ("Two", 500), ("Three", 60))]
+        album = SimpleNamespace(title="Loud", artist="The Band", discs=[{"sides": [{"tracks": tracks}]}])
+        other = SimpleNamespace(title="Quiet", artist="Other", discs=[])
+        wall = SimpleNamespace(artists=Counter(["The Band", "Other"]))
+        year = timezone.now().year
+        self.assertEqual(house._facts(album, year, [album, other], wall), {
+            "title": "Loud", "artist": "The Band", "year": year, "before": "Quiet",
+            "tracks": 3, "opener": "One", "closer": "Three", "minutes": 11, "long": "Two", "long_minutes": 8,
+        })
+        self.assertEqual(house._facts(other, year - 30, [album, other], wall), {
+            "title": "Quiet", "artist": "Other", "year": year - 30, "instead": "Loud", "age": 30,
+        })
+
+    def test_the_critics_who_left_make_room_unless_someone_answered(self):
+        make_room = import_module("critique.migrations.0003_new_cast").make_room
+        other = self.hang(self.owner)
+        for favorite in (self.album, other):
+            Paper.objects.create(kind=Paper.NOTE, wall=self.owner, critic="hiss", favorite=favorite, text="Old", paper="yellow", pen="red", hand="rushed")
+            HouseVisit.objects.create(wall=self.owner, occasion=f"album {favorite.pk}")
+        page = Paper.objects.create(kind=Paper.REVIEW, wall=self.owner, critic="crust", favorite=other, text="Old", paper="newsprint", pen="felt", hand="typed")
+        self.write(self.guest, on=page.pk)
+        make_room(apps, None)
+        self.assertEqual([visit.occasion for visit in HouseVisit.objects.filter(occasion__startswith="album")], [f"album {other.pk}"])
+        self.assertEqual(set(Paper.objects.filter(text="Old").values_list("favorite", flat=True)), {other.pk})
+        by = {(paper["album"], paper["by"]["name"]) for paper in self.room(None)["papers"] if paper["text"] == "Old"}
+        self.assertEqual(by, {(other.pk, "Professor Hiss"), (other.pk, "Delphine Crust")})
 
     def test_very_long_titles_do_not_break_anything(self):
         from chronology.models import Album

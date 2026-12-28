@@ -95,6 +95,10 @@ FAVORITE_UNDO_MINUTES = 10
 # Details and scans of new albums load while people keep using the site. Tests wait for them.
 LOAD_ALBUMS_IN_BACKGROUND = 'test' not in sys.argv[1:2]
 
+# The house critics only get a personal opinion about albums on this many walls, with this many published reviews.
+CURATED_WALLS = int(os.environ.get('CURATED_WALLS', '3'))
+CURATED_REVIEWS = int(os.environ.get('CURATED_REVIEWS', '3'))
+
 # Pictures of walls for link previews are drawn by a Chrome or Edge on this computer, see chronology/previews.py.
 DRAW_PREVIEWS = 'test' not in sys.argv[1:2]
 WALL_BROWSER = os.environ.get('WALL_BROWSER', '')  # Only needed when it isn't found by itself.

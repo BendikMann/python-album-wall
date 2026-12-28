@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}Curator’s desk{% endblock %}
+{% block kind %}shelves{% endblock %}
+
+{% block header %}
+<a class="button" href="{% url "my-wall" %}">Your wall</a>
+<nav><a class="button" href="{% url "profile" %}">Your account</a></nav>
+{% endblock %}
+
+{% block content %}
+{% include "critique/_said.html" %}
+<section>
+  <h1 class="painted">Who should say what</h1>
+  <p class="said">These albums hang on at least {{ needed_walls }} wall{{ needed_walls|pluralize }} and have at least {{ needed_reviews }} published review{{ needed_reviews|pluralize }} to read first. Pick one and write as the critic.</p>
+  {% if suggestions %}
+  <ul class="ledges">
+    {% for item in suggestions %}
+    <li>
+      <a class="stack" href="{% url "opinion" item.candidate.group item.key %}"><img src="{% url "album-art" item.candidate.album.release "front" %}?size=small" alt="{{ item.critic.name }} on {{ item.candidate.album.title }}" loading="lazy"></a>
+      <div class="ledge" aria-hidden="true"></div>
+      <p class="about"><strong>{{ item.critic.name }}</strong> <span>{{ item.why }}</span> <span>{{ item.candidate.album.title }}, {{ item.candidate.album.artist }}</span> <span class="small">{{ item.candidate.walls }} wall{{ item.candidate.walls|pluralize }}, {{ item.candidate.press|length }} review{{ item.candidate.press|length|pluralize }}</span></p>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="said">Nothing to suggest right now. New pairs appear here as albums reach more walls.</p>
+  {% endif %}
+</section>
+
+{% if drafts %}
+<section>
+  <h2 class="painted">Drafts</h2>
+  <ul class="slips">{% for item in drafts %}{% include "critique/_slip.html" %}{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if published %}
+<section>
+  <h2 class="painted">On the walls</h2>
+  <ul class="slips">{% for item in published %}{% include "critique/_slip.html" %}{% endfor %}</ul>
+</section>
+{% endif %}
+
+<section>
+  <h2 class="painted">The cast</h2>
+  <p class="said">All of them are made up. Each one asks something different of every record.</p>
+  <ul class="slips">
+    {% for critic in cast %}
+    <li><p><strong>{{ critic.name }}</strong>, {{ critic.job }}</p>
+      <p>“{{ critic.asks }}”</p>
+      <p class="small">{% for title, artist, year in critic.wall %}{% if forloop.last %}Secretly: {% endif %}<cite>{{ title }}</cite>{% if forloop.revcounter == 2 %}. {% elif not forloop.last %}, {% endif %}{% endfor %}</p>
+      {% if not critic.reviews %}<p class="small">Doesn’t review yet.</p>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+
+{% if waiting %}
+<section>
+  <h2 class="painted">Not yet</h2>
+  <p class="said">Critics use their ready-made lines on these for now.</p>
+  <ul class="slips">
+    {% for candidate in waiting %}
+    <li><p><strong>{{ candidate.album.title }}</strong> {{ candidate.album.artist }}</p>
+      <p class="small">On {{ candidate.walls }} wall{{ candidate.walls|pluralize }}{% if candidate.is_popular %}, {% if candidate.press_known %}{{ candidate.press|length }} published review{{ candidate.press|length|pluralize }} found{% else %}still looking for reviews{% endif %}{% endif %}</p></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

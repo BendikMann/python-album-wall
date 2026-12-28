@@ -67,7 +67,7 @@ export class Desk {
   }
   private about(paper: Leaf["paper"], actions: Action[], node: () => HTMLElement) {
     const foot = el(`<div class="about"><p></p><div class="row"></div></div>`), who = "by" in paper ? paper.by : { name: paper.username, is_you: false, house: null };
-    foot.querySelector("p")!.textContent = `${who.is_you ? "You" : who.name}${who.house ? `, house critic for ${who.house.replace(/^The /, "the ")}` : ""}, ${date.format(new Date(paper.written_at))}`;
+    foot.querySelector("p")!.textContent = `${who.is_you ? "You" : who.name}${who.house ? `, house critic, ${who.house}` : ""}, ${date.format(new Date(paper.written_at))}`;
     foot.querySelector(".row")!.append(...actions.map((a) => button(a, node)));
     return foot;
   }

@@ -10,7 +10,7 @@ export interface Paper {
   album: number | null;
   /** The page a note is stuck to, if it isn't on an album. */
   on: number | null;
-  by: { name: string; is_you: boolean; /** What a made-up critic writes for. Null for real people. */ house: string | null };
+  by: { name: string; is_you: boolean; /** What a made-up critic does for a living. Null for real people. */ house: string | null };
   title: string;
   text: string;
   look: Look;
