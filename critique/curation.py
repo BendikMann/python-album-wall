@@ -97,18 +97,19 @@ def get_desk():
 
 
 def _suggest(candidates, taken):
-    """First whoever would love each album, then whoever would struggle with it."""
-    fans, skeptics = [], []
+    """First whoever is most at home with each album, then whoever would argue with them about it."""
+    fans, rivals = [], []
     for candidate in candidates:
         critics = candidate.critics()
         if not candidate.is_ready or critics[0][2] < KNOWN_TASTE:
             continue
-        for suggestions, (key, critic, near), why in (
-            (fans, critics[0], "Would love it"), (skeptics, critics[-1], "Would struggle with it"),
+        fan, critic, _ = critics[0]
+        for suggestions, key, why in (
+            (fans, fan, "Most at home here"), (rivals, critic.rival, f"Would argue with {critic.name}"),
         ):
             if (candidate.group, key) not in taken:
-                suggestions.append({"candidate": candidate, "key": key, "critic": critic, "why": why})
-    return fans + skeptics
+                suggestions.append({"candidate": candidate, "key": key, "critic": CRITICS[key], "why": why})
+    return fans + rivals
 
 
 # ---- What a curator wrote -----------------------------------------------------
@@ -154,9 +155,12 @@ def write_brief(candidate, critic):
         f"Write as {critic.name}, a made-up music critic for {critic.writes_for}.",
         "",
         f"Who they are: {critic.character}",
+        f"The question they ask of every record: {critic.asks}",
+        f"What they always do: {critic.move}",
         f"What they love: {critic.loves}",
         f"What they can't hear: {critic.cannot_hear}",
         f"How they write: {critic.voice}",
+        f"Their humor: {critic.humor}",
         "",
         f"The album: {album.title} by {album.artist}" + (f" ({album.released.year})" if album.released else ""),
     ]
@@ -175,7 +179,10 @@ def write_brief(candidate, critic):
         f"Write a sticky note of at most {LENGTHS['note']} characters, and a review of 100 to 250 words with a headline.",
         "- Name something that is really on this record: a song, a sound or a lyric. A line that fits another album is no good.",
         "- Only use facts from the reviews and the track list. Don't copy their sentences.",
-        "- Judge it by this critic's own taste. Funny is good, and so is meaning it when they like something.",
+        "- Answer this critic's question. If the note would work for another critic, start again.",
+        "- Don't end on a joke unless that is their humor. Mean it when they like something.",
+        "- Don't make up quotes, interviews, credits or numbers.",
+        "- Would you use the same words, such as genius or raw, if someone else had made it? If not, choose others.",
         "- Joke about the record, never about who owns it or the private life of the artist.",
     ]
     return "\n".join(lines)

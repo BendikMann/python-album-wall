@@ -48,7 +48,7 @@ python manage.py curator <username> --remove
 
 - **Suggestions** are pairs of a critic and an album. The album has to be on 3 walls and have 3 published reviews to read
   first. `CURATED_WALLS` and `CURATED_REVIEWS` in `.env` change that. The critic whose taste is closest to its genres comes
-  first, then the one who is furthest away.
+  first, then their rival, who listens for something else.
 - **Published reviews** are found through MusicBrainz and the box with reviews on the album's Wikipedia page
   (`critique/press.py`). Only their names and addresses are saved. Albums without such a page have to wait.
 - **Write it with Claude** has a text to copy into a chat, with the persona, the album and the reviews. The site itself

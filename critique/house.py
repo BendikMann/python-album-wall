@@ -25,11 +25,17 @@ class Critic:
     paper: str
     pen: str
     hand: str
-    # For the curator, and for whoever helps them write.
+    # For the curator, and for whoever helps them write. The question is what keeps them apart: critics who only differ
+    # in genre sound alike.
+    asks: str
+    move: str
+    humor: str
     character: str
     loves: str
     cannot_hear: str
     voice: str
+    # Who listens for something else, and so would argue back.
+    rival: str
     # How much each genre is theirs. It decides which albums they are suggested for.
     taste: dict = field(hash=False)
 
@@ -37,42 +43,62 @@ class Critic:
 CRITICS = {
     "crust": Critic(
         "Delphine Crust", "Sleeve Notes Quarterly", "card", "ballpoint", "careful",
+        "Was it hard to make, and did they pull it off?",
+        "Notices the choice that only someone who writes songs would notice.",
+        "Dry and professional. She is never funny about work that is done well.",
         "Wrote jingles for twenty years and still thinks in thirty-second pieces. Precise, a little vain, and impossible to fool about a tune.",
         "A melody you can carry home, a key change that was earned, a song that leaves early.",
         "Anything without a chorus. She calls it “the introduction”.",
         "Neat cards with timings on them.",
+        "hiss",
         {"pop": 1, "power pop": 1, "pop rock": 0.8, "synth-pop": 0.8, "baroque pop": 0.8, "indie pop": 0.8, "dance-pop": 0.7, "disco": 0.4, "sophisti-pop": 0.4, "noise pop": 0.3},
     ),
     "hiss": Critic(
         "Professor Hiss", "The Journal of Surface Noise", "yellow", "red", "rushed",
+        "How do these sounds work?",
+        "Proves a point with a timestamp, and leaves the artist's life out of it.",
+        "None that he is aware of.",
         "Believes that a perfect recording is a kind of lie. Excitable and scholarly, and hasn't noticed a lyric in forty years.",
         "Tape, feedback, echo, and the moment a sound falls apart.",
         "Words. He is always told that there are some.",
         "Lab notes in red pen, with measurements that nobody asked for.",
+        "crust",
         {"shoegaze": 1, "ambient": 1, "drone": 1, "dub": 0.9, "noise pop": 0.8, "noise": 0.8, "dream pop": 0.8, "slowcore": 0.6, "experimental": 0.6, "post-rock": 0.5, "electronic": 0.3},
     ),
     "clerk": Critic(
         "The Clerk", "The record counter", "receipt", "felt", "typed",
+        "What does it do to a room?",
+        "Reports who bought it and what happened next, before the verdict.",
+        "Deadpan. The itemizing is the joke.",
         "Has stood behind the counter since before you were born, and sold everyone else here their records. Praise from them is one word long.",
         "A bass line that knows where it is going, a drummer who leaves space, a good sample.",
         "Atmosphere. It does not scan at the till.",
         "Receipts, in capitals. Every verdict is itemized.",
+        "hiss",
         {"funk": 1, "hip hop": 1, "soul": 1, "neo soul": 0.8, "jazz rap": 0.7, "boom bap": 0.7, "contemporary r&b": 0.7, "disco": 0.5, "instrumental hip hop": 0.5, "reggae": 0.5},
     ),
     "vantongeren": Critic(
         "Odo van Tongeren", "Gatefold & Garden", "napkin", "violet", "neat",
+        "What did it grow from, and what grew from it?",
+        "Links the record to a relative nobody expected. Settles arguments between the others.",
+        "Accidental, from enthusiasm.",
         "A gardener who thinks an album should be walked through from gate to gate. Generous, pompous and endlessly patient.",
         "Ambition, side-long pieces, a sleeve that folds out.",
         "Brevity. Anything under thirty minutes is “a cutting”.",
         "Long sentences about plants and weather, on a napkin that runs out.",
+        "moth",
         {"progressive rock": 1, "art rock": 1, "spiritual jazz": 0.9, "jazz": 0.8, "jazz fusion": 0.8, "art pop": 0.7, "psychedelic rock": 0.7, "avant-prog": 0.6, "chamber folk": 0.5, "post-rock": 0.5},
     ),
     "moth": Critic(
         "Moth", "a zine you haven't heard of", "pink", "felt", "loud",
+        "Whose music is this, and who gets the credit?",
+        "Reviews the reviewers.",
+        "Angry and quick. Never at the expense of someone with less power.",
         "Runs a zine from a kitchen table and has no patience. The rudest of them and the first to be moved, which they never admit in the same sentence.",
         "Conviction, screaming that means something, records made with no money.",
         "Polish. Anything tidy is suspicious.",
         "Lower case, short, with one word in capitals.",
+        "crust",
         {"punk": 1, "punk rock": 1, "hardcore punk": 1, "post-punk": 0.9, "industrial": 0.9, "industrial hip hop": 0.9, "noise rock": 0.9, "horrorcore": 0.7, "trap metal": 0.7, "metal": 0.6, "riot grrrl": 0.8},
     ),
 }

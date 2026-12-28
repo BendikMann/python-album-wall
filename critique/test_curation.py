@@ -9,6 +9,7 @@ from musicbrainzngs import NetworkError
 
 from chronology.models import Album
 from critique import curation, press
+from critique.house import CRITICS
 from critique.models import AlbumPress, Opinion, Paper
 from critique.tests import CritiqueTestCase
 from discovery.models import AlbumTaste
@@ -71,8 +72,8 @@ class DeskTests(CurationTestCase):
 
     def test_suggests_the_closest_taste_first(self):
         suggestions = self.desk()["suggestions"]
-        self.assertEqual((suggestions[0]["key"], suggestions[0]["why"]), ("hiss", "Would love it"))
-        self.assertEqual(suggestions[1]["why"], "Would struggle with it")
+        self.assertEqual((suggestions[0]["key"], suggestions[0]["why"]), ("hiss", "Most at home here"))
+        self.assertEqual((suggestions[1]["key"], suggestions[1]["why"]), ("crust", "Would argue with Professor Hiss"))
 
     def test_a_pair_with_an_opinion_is_not_suggested_again(self):
         self.desk()
@@ -257,6 +258,11 @@ class PressTests(SimpleTestCase):
 
 
 class ClosenessTests(SimpleTestCase):
+    def test_everyone_has_someone_else_to_argue_with(self):
+        for key, critic in CRITICS.items():
+            self.assertIn(critic.rival, CRITICS)
+            self.assertNotEqual(critic.rival, key)
+
     def test_from_nothing_to_everything(self):
         self.assertAlmostEqual(curation.closeness({"punk": 1}, {"punk": 0.2}), 1)
         self.assertEqual(curation.closeness({"punk": 1}, {"ambient": 1}), 0)
