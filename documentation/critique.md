@@ -43,10 +43,18 @@ something is only used where that is known.
 **To let one of the others review,** give them a `taste` and `reviews=True` in `cast.py`, and lines in every list of `lines.py`.
 The tests say what is missing.
 
-**In the room,** the five who review stand on the floor as figures cut from board. Whoever steps back can tap one, and the
-Critics button goes to them too. They say what they ask of every record, and take down an album they wrote about. The records
-are never behind them, and on display they are away. **Their pictures are placeholder art**: `art_to_commission.md` says what
-to order, and where to put it. `spots` in `cast.ts` has five places, so a sixth reviewer needs one too.
+**While someone looks around,** each of the five turns up at one moment that suits them, says one thing, and is gone after it:
+
+| Who | When | Why |
+| --- | --- | --- |
+| Mr. Abel | At the mail | He puts notes under doors, so he took the letters in |
+| Ottoline | At the crate, while looking for an album | She finds what is related. The clerk still judges what is pulled out |
+| Connie | When an album is turned over | The names of those who did the work are on the back |
+| Roz | When the record slides out | Somebody is about to dance |
+| Gordon | At the bin | He counts the faults |
+
+They are never all there at once, and never on display. **Their pictures are placeholder art**: `art_to_commission.md` says
+what to order, and where to put it. A line there is about the moment, and claims nothing about the record.
 
 They have a job under their name, which people never do, so nobody can be taken for a critic or the other way around.
 
@@ -96,7 +104,7 @@ All but the first need a login and the `X-CSRFToken` header. Errors are `{"error
 }
 ```
 
-The answer to the first request also has `critics`, the ones who stand in the room: `{"key", "name", "job", "asks"}`.
+The answer to the first request also has `critics`, the ones who turn up: `{"key", "name", "job"}`.
 
 `house` is what a made-up critic does for a living. `spot` is the middle of a note, measured from the middle of what it is on, in
 parts of its size, with y going up. The numbers in `line` are x and y in turn, from 0 to 1000, and `size` is a whole
@@ -119,7 +127,9 @@ thing, are at the top of `critique/papers.py`.
 | `frontend/src/critique/index.ts` | What happens when, from a tap to the server |
 | `frontend/src/critique/stuck.ts` | Notes on covers, and pages that stick out of sleeves |
 | `frontend/src/critique/room.ts`, `board.ts` | The mail tray, the bin and pinned letters |
-| `frontend/src/critique/cast.ts`, `figures.ts` | The reviewers in the room, and their placeholder art |
+| `frontend/src/critique/cast.ts`, `says.ts` | When the reviewers turn up, and what they say then |
+| `chronology/static/crate/ottoline.js` | What Ottoline says at the crate |
+| `chronology/static/cast/` | Their pictures, which are placeholder art |
 | `frontend/src/critique/hands.ts` | Carrying, turning, crumpling and throwing paper |
 | `frontend/src/critique/desk.ts`, `write.ts` | Reading and writing, over the wall |
 | `frontend/src/critique/stationery.ts` | What papers, pens and handwriting look like |

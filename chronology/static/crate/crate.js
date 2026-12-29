@@ -1,6 +1,7 @@
 import { Bin } from "./bin.js";
 import { HUNG, judge } from "./clerk.js";
 import { Count, EVERYTHING, fillers } from "./count.js";
+import { JOB, NAME, remark } from "./ottoline.js";
 import { el, frontOf, layOver, move } from "./parts.js";
 import { backOf, findRecords, hang, loadWall } from "./server.js";
 import { StandInWall } from "./stand_in.js";
@@ -104,6 +105,13 @@ class Crate {
     this.bin = new Bin(records, pack, { onTurn: () => this.#label(), onPull: () => this.#pullOut() });
     this.count = new Count(number, (count) => this.bin.pad(fillers(count, this.bin.records.length)));
 
+    this.words = el("span");
+    this.guest = el("aside.crate-guest", {},
+      el("p", {}, this.words, el("small", {}, `${NAME}, ${JOB}`)),
+      // Placeholder art: see documentation/art_to_commission.md
+      el("i", {}, el("img", { src: new URL("../cast/ottoline.webp", import.meta.url).href, alt: "" })));
+    this.words.textContent = remark(null);
+
     this.sleeve = el("div.crate-sleeve");
     this.hand = el("div.crate-hand", { hidden: true }, this.sleeve);
     this.turn = el("button.crate-turn", { type: "button", hidden: true, onclick: () => this.#turnOver() }, "Turn it over");
@@ -117,7 +125,7 @@ class Crate {
     this.leave = el("button.crate-leave", { type: "button", onclick: () => this.node.close() });
     this.node = el("dialog.crate", { "aria-label": "Add a record" },
       el("div.crate-room"), ...(this.wall.node ? [this.wall.node] : []),
-      this.card, this.binNode, this.hand, this.turn, this.note, this.leave);
+      this.guest, this.card, this.binNode, this.hand, this.turn, this.note, this.leave);
     this.node.classList.toggle("over-wall", !this.wall.node);
 
     this.input.oninput = () => {
@@ -231,6 +239,7 @@ class Crate {
   }
 
   #fill(query, { records, undo_minutes, finished, guessed, total }) {
+    if (finished || (records.length && this.#asked !== query)) this.words.textContent = remark(query ? records.length : null, { before: this.words.textContent });
     // More records for the same search arrive around the one you are looking at.
     this.bin.fill(records, this.#asked === query);
     this.#asked = query;

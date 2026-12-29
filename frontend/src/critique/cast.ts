@@ -1,89 +1,114 @@
 import * as THREE from "three";
+import { pen } from "../canvas";
 import { lit } from "../light";
 import type { Layout, RoomStyle } from "../rooms";
-import { shade } from "../scenery";
+import { asTexture, uploadSlowly } from "../sleeve";
 import { Kit, standard, type Steps } from "../surfaces";
-import type { AlbumWall, Extension, Viewpoint } from "../wall";
+import type { AlbumWall, Extension } from "../wall";
 import type { Critic } from "./api";
-import { paintCast } from "./figures";
-import { places } from "./room";
+import { el } from "./hands";
+import { places, type Thing } from "./room";
+import { breath } from "./stuck";
 
-/** The reviewers, as figures cut from board that stand on the floor. They are lower than the first ledge, so they hide no record. */
+/**
+ * The reviewers. Each one turns up at a single moment, and is gone after it: Mr. Abel at the mail, Gordon at the bin,
+ * Connie at the back of a sleeve and Roz when a record comes out. Ottoline is at the crate: chronology/static/crate/ottoline.js.
+ * What they look like is PLACEHOLDER ART in chronology/static/cast/: see documentation/art_to_commission.md.
+ */
 
-const SIZE = { w: 1.1, h: 2.2 }, FOOT = 0.07;
-interface Spot { x: number; z: number; turn: number }
+const here = import.meta.url; // apart, or the build would look for the pictures itself
+const portrait = (key: string) => new URL(`../cast/${key}.webp`, here).href;
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
-export class Cast implements Extension {
+/** Who is at the mail and at the bin, and how large they are there. The mail is on a table, so a small one stands beside it. */
+const WAITING: Record<Thing, { key: string; h: number }> = { mail: { key: "abel", h: 1.05 }, bin: { key: "gordon", h: 2.2 } };
+const DOWN = -1.5, UP = -0.04;
+
+/** Figures cut from board. They lie flat and unseen until someone goes to the mail or the bin, and then they are put up. */
+export class Waiting implements Extension {
   readonly inRoom = true;
-  critics: Critic[] = [];
-  private built = "";
-  private art?: THREE.Texture;
-  private figures = new Map<string, Map<string, THREE.Object3D>>();
-  /** Who was just walked up to, and for how long they have been rocking on their foot. */
-  private greeted: { key: string; time: number } | null = null;
-  private calm = matchMedia("(prefers-reduced-motion: reduce)");
+  private figures = new Map<string, Record<Thing, THREE.Group>>();
+  private art = new Map<string, THREE.Texture>();
+  private at: Thing | null = null;
+  private up: Record<Thing, number> = { mail: 0, bin: 0 };
 
-  constructor(private wall: AlbumWall, private meet: (key: string) => void) {}
+  constructor(private wall: AlbumWall) {}
   width() { return 0; }
-  get isOld() { return this.built !== this.names(); }
-  private names() { return this.critics.map(({ key }) => key).join(); }
-
-  /** Where each one stands: around the mail and the bin, which stay in reach. */
-  private spots(style: RoomStyle, layout: Layout): Spot[] {
-    const { mail, bin } = places(style, layout);
-    if (style.id !== "bar") return [
-      { x: mail.x - 2.7, z: 2.2, turn: 0.22 }, { x: mail.x - 1.5, z: 2.9, turn: 0.12 }, { x: mail.x + 1.5, z: 3.1, turn: 0 }, { x: bin.x - 1.5, z: 2.8, turn: -0.08 }, { x: bin.x + 1.4, z: 2.4, turn: -0.22 },
-    ];
-    // One by the jukebox, some between the mail and the bin, and one by the lamp. In the smallest room there is no space for
-    // three between them.
-    return [
-      bin.x - mail.x > 4.9 ? { x: (mail.x + bin.x) / 2, z: 3.3, turn: 0 } : { x: mail.x - 2.75, z: 1.95, turn: 0.2 }, { x: mail.x - 1.6, z: 2.6, turn: 0.12 }, { x: mail.x + 1.35, z: 2.5, turn: 0.04 }, { x: bin.x - 1.3, z: 2.8, turn: -0.06 }, { x: bin.x + 1.4, z: 2.2, turn: -0.2 },
-    ];
-  }
+  click() { /* they only stand there */ }
 
   *build({ style, layout }: { style: RoomStyle; layout: Layout }): Steps<THREE.Object3D> {
-    const { critics } = this, names = this.names(), group = new THREE.Group(), figures = new Map<string, THREE.Object3D>();
-    if (!critics.length) return group;
-    if (this.built !== names) { this.art?.dispose(); this.art = undefined; this.built = names; }
-    const map = (this.art ??= yield* paintCast(critics));
-    const board = lit(new THREE.MeshStandardMaterial({ map, roughness: 0.9, alphaTest: 0.5, alphaToCoverage: true }), "scenery");
-    const kit = new Kit(), wood = standard({ color: style.id === "loft" ? "#2a2c2e" : "#5b3820", roughness: 0.6 }, "scenery"), { floor } = layout.space;
-    for (const [i, { x, z, turn }] of this.spots(style, layout).slice(0, critics.length).entries()) {
-      shade(kit, x, floor, z, 1.7, 1.1);
-      kit.box(wood, 0.95, FOOT * 2, 0.34, { at: [x, floor + FOOT, z], turn: [0, turn, 0] }, 0.02);
-      const shape = new THREE.PlaneGeometry(SIZE.w, SIZE.h).translate(0, SIZE.h / 2, 0), uv = shape.getAttribute("uv"); // it rocks on its foot
-      for (let k = 0; k < uv.count; k++) uv.setX(k, (i + uv.getX(k)) / critics.length);
-      const figure = new THREE.Mesh(shape, board);
-      figure.position.set(x, floor + FOOT * 1.6, z);
-      figure.rotation.set(-0.03, turn, 0, "YXZ");
-      figure.userData.critic = critics[i].key;
-      figures.set(critics[i].key, figure);
+    const group = new THREE.Group(), figures = {} as Record<Thing, THREE.Group>;
+    const wood = standard({ color: style.id === "loft" ? "#2a2c2e" : "#5b3820", roughness: 0.6 }, "scenery");
+    for (const thing of ["mail", "bin"] as const) {
+      const { key, h } = WAITING[thing];
+      if (!this.art.has(key)) yield () => this.load(key);
+      const map = this.art.get(key);
+      if (!map) continue; // without its picture nobody comes, and the rest still works
+      const figure = new THREE.Group(), kit = new Kit();
+      kit.box(wood, h * 0.4, h * 0.03, h * 0.14, { at: [0, h * 0.015, 0] }, 0.008);
+      const board = lit(new THREE.MeshStandardMaterial({ map, roughness: 0.9, alphaTest: 0.5, alphaToCoverage: true }), "scenery");
+      const body = new THREE.Mesh(new THREE.PlaneGeometry(h / 2, h).translate(0, h / 2, 0), board);
+      body.position.y = h * 0.02;
+      figure.add(body, yield* kit.done(false));
+      figure.position.copy(places(style, layout)[thing]);
+      figures[thing] = figure;
       group.add(figure);
-      yield;
+      yield () => this.wall.warmUp(figure); // nothing else in the room is cut out, so this needs a shader of its own
+      figure.visible = false;
     }
-    group.add(yield* kit.done(false));
-    yield () => this.wall.warmUp(group); // no other thing in the room is cut out, so this needs a shader of its own
     this.figures.set(style.id, figures);
     return group;
   }
 
-  click(object: THREE.Object3D) { if (object.userData.critic) this.meet(object.userData.critic); }
-
-  /** Where to stand to talk to one of them. */
-  viewpoint(key: string): Viewpoint | null {
-    const { style, layout } = this.wall.standing, spot = this.spots(style, layout)[this.critics.findIndex((c) => c.key === key)];
-    if (!spot) return null;
-    // There are words and buttons under them, so they are kept in the upper part of the view.
-    const down = 0.1, far = this.wall.distanceFor(1.6, 3.1);
-    return { at: new THREE.Vector3(spot.x, layout.space.floor + 0.98 + Math.sin(down) * far, spot.z + Math.cos(down) * far), down };
+  private async load(key: string) {
+    const image = new Image(), canvas = document.createElement("canvas");
+    image.src = portrait(key);
+    if (!(await image.decode().then(() => true, () => false))) return;
+    canvas.width = 512; canvas.height = 1024;
+    pen(canvas).drawImage(image, 0, 0, canvas.width, canvas.height);
+    const map = asTexture(canvas);
+    map.userData.shared = true; // it stands in every setting
+    this.art.set(key, map);
+    await uploadSlowly(map, breath, 128);
   }
 
-  /** They rock a little when someone walks up to them. */
-  greet(key: string) { if (!this.calm.matches) this.greeted = { key, time: 0 }; }
+  /** Someone went to the mail or the bin, or away from it. */
+  come(at: Thing | null) { this.at = at; }
+
   update(dt: number) {
-    if (!this.greeted) return;
-    const { key } = this.greeted, time = (this.greeted.time += dt), figure = this.figures.get(this.wall.standing.style.id)?.get(key);
-    if (figure) figure.rotation.z = time < 2 ? 0.05 * Math.sin(time * 9) * Math.exp(-time * 2.2) : 0;
-    if (time >= 2) this.greeted = null;
+    const { style, layout } = this.wall.standing, figures = this.figures.get(style.id);
+    if (!figures) return;
+    for (const thing of ["mail", "bin"] as const) {
+      const figure = figures[thing], goal = +(this.at === thing);
+      if (!figure || (this.up[thing] === goal && figure.visible === !!goal)) continue;
+      const up = (this.up[thing] = calm.matches ? goal : goal ? Math.min(1, this.up[thing] + dt * 1.5) : Math.max(0, this.up[thing] - dt * 4));
+      figure.visible = up > 0;
+      // Beside the bin. Beside the mail too, but behind it on a phone and on the small table in the lounge.
+      const spot = places(style, layout)[thing], wide = innerWidth > innerHeight && style.id !== "bar";
+      figure.position.copy(spot).add(thing === "mail" ? new THREE.Vector3(wide ? 0.86 : 0.24, 0, wide ? -0.1 : -0.44) : new THREE.Vector3(-1.02, 0, 0.1));
+      figure.rotation.set(DOWN + (UP - DOWN) * settle(up), thing === "bin" ? 0.16 : wide ? -0.16 : 0, 0, "YXZ");
+    }
+  }
+}
+/** Goes a little too far, and falls back. */
+const settle = (t: number) => (t >= 1 ? 1 : 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2);
+
+/** One who looks in from the edge of the page while someone has an album in hand. */
+export class Caller {
+  private node = el(`<aside id="caller" hidden><p role="status"></p><i><img alt=""></i></aside>`);
+  private who = "";
+  constructor() { document.body.append(this.node); }
+
+  /** @param why the same moment has the same name, so that nobody starts over in the middle of it */
+  come(critic: Critic | undefined, why: string, words: () => string) {
+    if (why === this.who) return;
+    this.who = critic ? why : "";
+    this.node.hidden = !critic;
+    if (!critic) return;
+    this.node.style.setProperty("--caption", `${document.getElementById("hand")!.offsetHeight}px`);
+    this.node.querySelector("img")!.src = portrait(critic.key);
+    const by = document.createElement("small");
+    by.textContent = `${critic.name}, ${critic.job}`;
+    this.node.querySelector("p")!.replaceChildren(words(), by);
   }
 }

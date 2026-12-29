@@ -194,10 +194,8 @@ def critique_as_json(wall, viewer):
         "version": 1,
         "username": wall.get_username(),
         "can_write": viewer.is_authenticated,
-        # They stand in the room.
-        "critics": [
-            {"key": key, "name": CRITICS[key].name, "job": CRITICS[key].job, "asks": CRITICS[key].asks} for key in REVIEWERS
-        ],
+        # They turn up while someone looks around.
+        "critics": [{"key": key, "name": CRITICS[key].name, "job": CRITICS[key].job} for key in REVIEWERS],
         "papers": [paper_as_json(paper, viewer) for paper in papers.public()],
         "mail": {
             # Visitors see how high the pile is, and nothing else.

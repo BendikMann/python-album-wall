@@ -53,8 +53,6 @@
     { name: "step forward", frames: 90, start: () => { wall().steppedBack = false; } },
     { name: "go to the mail", frames: 100, start: () => tap("#mail") },
     { name: "go to the bin", frames: 100, start: () => tap("#bin") },
-    { name: "go to a critic", frames: 100, start: () => tap("#critics") },
-    { name: "meet the next one", frames: 100, start: () => [...document.querySelectorAll("#nearby button")].find((b) => b.textContent.startsWith("Meet")).click() },
     { name: "back to the records", frames: 100, start: () => tap("#nearby button:last-child") },
     { name: "change rooms", frames: 80, start: () => { was = wall().styleId; wall().setStyle({ cabin: "loft", loft: "bar", bar: "cabin" }[was]); } },
     { name: "change rooms back", frames: 80, start: () => wall().setStyle(was) },

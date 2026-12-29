@@ -76,7 +76,7 @@ Production settings come from environment variables or `.env` (see `.env.example
   - `critique/tests.py`
   - package tests under `tests/` (e.g. `tests/test_musicbrainz_integration.py`)
 - Use Django test runner via `manage.py test`.
-- The JavaScript tests in `tests/js/` need only Node: `node --test tests/js/canvas.test.mjs tests/js/clerk.test.mjs`.
+- The JavaScript tests in `tests/js/` need only Node: `node --test tests/js/canvas.test.mjs tests/js/clerk.test.mjs tests/js/ottoline.test.mjs`.
 
 ### Running tests
 

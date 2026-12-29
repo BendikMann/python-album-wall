@@ -60,7 +60,7 @@ const critique = () => {
     spot: { x: pick([-0.28, 0.3, 0.05], id), y: pick([-0.3, 0.27, 0.1], id), turn: pick([-0.12, 0.05, 0.16], id) }, written_at: "2026-12-26T05:00:00Z", opened: false, pinned: false, yours_to_move: true, ...more });
   const papers = albums.flatMap((a) => [...Array.from({ length: a.id % 3 ? a.id % 3 - 1 : 3 }, () => paper("note", { album: a.id })), ...(a.id % 3 ? [] : [paper("review", { album: a.id, title: "Loud, and proud of it", text: "Side one is an argument. Side two is the apology. ".repeat(20) })])]);
   papers.push(...[1, 2, 3].map(() => paper("letter", { pinned: true, opened: true })));
-  const critics = [["gordon", "Gordon Pell"], ["roz", "Roz Tempest"], ["connie", "Connie Vane"], ["abel", "Mr. Abel"], ["ottoline", "Ottoline Reeve"]].map(([key, name]) => ({ key, name, job: "critic", asks: "Is it any good?" }));
+  const critics = [["gordon", "Gordon Pell"], ["roz", "Roz Tempest"], ["connie", "Connie Vane"], ["abel", "Mr. Abel"], ["ottoline", "Ottoline Reeve"]].map(([key, name]) => ({ key, name, job: "critic" }));
   return { username: "Sample", can_write: true, critics, papers, mail: { letters: [1, 2, 3, 4].map(() => paper("letter")), count: 4 }, bin: [1, 2, 3].map(() => paper("note", { album: albums[0].id })), elsewhere: {} };
 };
 const server = createServer((ask, answer) => {
@@ -70,7 +70,8 @@ const server = createServer((ask, answer) => {
   if (path.endsWith("/critique/")) return answer.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(critique()));
   if (path.startsWith("/api/papers/")) return answer.writeHead(200, { "Content-Type": "application/json" }).end("{}");
   if (pages[path]) return answer.writeHead(200, { "Content-Type": "text/html" }).end(pageOf(pages[path]));
-  const body = path.startsWith("/crate/") && existsSync(join(crate, path.slice(7))) ? readFileSync(join(crate, path.slice(7))) : path.startsWith("/covers/") ? covers.get(path.slice(8)) : existsSync(file) ? readFileSync(file) : null;
+  const face = path.match(/^\/cast\/(\w+\.webp)$/)?.[1];
+  const body = face ? readFileSync(join(crate, "../cast", face)) : path.startsWith("/crate/") && existsSync(join(crate, path.slice(7))) ? readFileSync(join(crate, path.slice(7))) : path.startsWith("/covers/") ? covers.get(path.slice(8)) : existsSync(file) ? readFileSync(file) : null;
   answer.writeHead(body ? 200 : 404, { "Content-Type": kinds[extname(file)] ?? "application/octet-stream" }).end(body);
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));

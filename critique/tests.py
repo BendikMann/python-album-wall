@@ -1,10 +1,12 @@
 from datetime import timedelta
 from importlib import import_module
+from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.apps import apps
 from django.contrib.auth.models import User
+from django.contrib.staticfiles import finders
 from django.test import TestCase
 from django.utils import timezone
 
@@ -259,13 +261,16 @@ class HouseTests(CritiqueTestCase):
         User.objects.create_user("empty")
         self.assertEqual(self.room(None, "empty")["mail"]["count"], 1)
 
-    def test_those_who_review_stand_in_the_room(self):
+    def test_those_who_review_can_turn_up(self):
         critics = self.room(None)["critics"]
         self.assertEqual([critic["key"] for critic in critics], REVIEWERS)
-        self.assertEqual(critics[0], {
-            "key": "gordon", "name": "Gordon Pell", "job": "retired driving examiner",
-            "asks": "Does it do what it set out to do, without a fault?",
-        })
+        self.assertEqual(critics[0], {"key": "gordon", "name": "Gordon Pell", "job": "retired driving examiner"})
+        for key in REVIEWERS:
+            self.assertIsNotNone(finders.find(f"cast/{key}.webp"), f"{key} has no picture")
+
+    def test_the_crate_knows_who_ottoline_is(self):
+        script = Path(finders.find("crate/ottoline.js")).read_text(encoding="utf-8")
+        self.assertIn(f'NAME = "{CRITICS["ottoline"].name}", JOB = "{CRITICS["ottoline"].job}"', script)
 
     def test_nothing_comes_back_after_the_trash_was_taken_out(self):
         for paper in self.room(self.owner)["papers"]:

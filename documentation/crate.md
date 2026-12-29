@@ -11,6 +11,7 @@ The code is in `chronology/static/crate/`. It is plain JavaScript without a buil
 | `pack.js` | The view from above, and the drawing of everything at the back of the crate |
 | `count.js` | The number that runs down from 60 million |
 | `clerk.js` | What the clerk says. Add remarks here |
+| `ottoline.js` | What Ottoline says while you look. She is one of the [critics](critique.md) |
 | `undo_tag.js` | The tag with the time that is left to take an album back |
 | `stand_in.js` | A single ledge, for `/albums/search/`, which works without WebGL |
 | `server.js` | Requests |

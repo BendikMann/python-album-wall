@@ -29,7 +29,7 @@ commit them after every change here.
 | `neon.ts` | Glass tube numbers, and the light on the wall |
 | `light.ts` | How light falls in each setting |
 | `postcards.ts` | The postcards from other walls |
-| `critique/` | Notes, reviews, letters, the bin and the reviewers who stand in the room, described in [critique.md](../documentation/critique.md) |
+| `critique/` | Notes, reviews, letters, the bin and the reviewers who turn up, described in [critique.md](../documentation/critique.md) |
 | `welcome.ts` | Keeps the note on the home page in its place on the wall |
 | `printing.ts`, `printer.ts` | Printing albums in a worker, beside the page |
 | `art.ts`, `designs.ts` | Painted covers, used when a picture is missing and for the samples |

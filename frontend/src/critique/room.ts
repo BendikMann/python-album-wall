@@ -14,7 +14,7 @@ import { breath } from "./stuck";
 /** The mail tray and the bin, which stand in the room, and the letters that are pinned to the wall. */
 
 const LETTER = { w: 0.66, h: 0.44 }, MOST = 8; // the letters on top of the pile are drawn one by one
-type Thing = "mail" | "bin";
+export type Thing = "mail" | "bin";
 
 /** Where the mail and the bin stand: on the cabinet beside the speaker, or on a small table where there is no cabinet. */
 export function places(style: RoomStyle, { space, left, right }: Layout): Record<Thing, THREE.Vector3> {
@@ -51,8 +51,9 @@ export class Furniture implements Extension {
 
   /** Where to stand to look at one of them. */
   viewpoint(): Viewpoint {
-    const { style, layout } = this.wall.standing, { thing } = this, down = thing === "mail" ? 0.72 : 1, look = places(style, layout)[thing], far = thing === "mail" ? this.wall.distanceFor(1.75, 1.5) : this.wall.distanceFor(1.7, 1.9);
-    look.y += thing === "mail" ? 0.05 : 0.6;
+    const { style, layout } = this.wall.standing, { thing } = this, down = thing === "mail" ? 0.55 : 0.62, look = places(style, layout)[thing], far = thing === "mail" ? this.wall.distanceFor(1.75, 1.95) : this.wall.distanceFor(2.25, 2.8);
+    if (thing === "bin") look.x -= 0.45;
+    look.y += thing === "mail" ? 0.26 : 0.75; // with room for whoever waits there
     return { at: look.add(new THREE.Vector3(0, Math.sin(down) * far, Math.cos(down) * far)), down };
   }
 

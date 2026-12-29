@@ -9,7 +9,7 @@ import { atOnce, bitByBit, type Steps } from "./surfaces";
 import { asTexture, printFor, rehearsal, setCloseUp, Sleeve, uploadSlowly } from "./sleeve";
 
 export type Mode = "wall" | "display" | "still";
-export interface Held { album: Album; place: number; count: number; next?: Album; open: boolean; pulled: boolean }
+export interface Held { album: Album; place: number; count: number; next?: Album; open: boolean; pulled: boolean; /** Its back is in front. */ turned: boolean }
 /** Something else in the room, such as postcards pinned beside the stacks. */
 export interface Extension {
   /** Stands somewhere in the room, so x and y are the same as on the wall. It is built last, and `width` isn't used. */
@@ -606,7 +606,7 @@ export class AlbumWall {
     this.stacks[stack].sleeves[at].putDown();
     this.take(stack, to);
   }
-  turnOver() { this.yawGoal += Math.PI; }
+  turnOver() { this.yawGoal += Math.PI; this.tell(); }
   toggleOpen() {
     const s = this.current();
     if (!s?.album.gatefold) return;
@@ -684,7 +684,7 @@ export class AlbumWall {
     const s = this.current();
     if (!s || !this.held) return this.on.held(null);
     const { sleeves } = this.stacks[this.held.stack];
-    this.on.held({ album: s.album, place: s.place, count: sleeves.length, next: sleeves[s.place - 1]?.album, open: s.open, pulled: s.pulled });
+    this.on.held({ album: s.album, place: s.place, count: sleeves.length, next: sleeves[s.place - 1]?.album, open: s.open, pulled: s.pulled, turned: Math.round(this.yawGoal / Math.PI) % 2 !== 0 });
   }
 
   // ---- Adding and taking back albums -------------------------------------------------------
@@ -854,7 +854,7 @@ export class AlbumWall {
       if (d.moved > 6) {
         if (this.held) { // A good push turns it over; a nudge falls back.
           const turned = (this.yawGoal - d.yaw) / Math.PI;
-          this.yawGoal = d.yaw + Math.sign(turned) * Math.floor(Math.abs(turned) + 0.78) * Math.PI; this.pitch = 0; }
+          this.yawGoal = d.yaw + Math.sign(turned) * Math.floor(Math.abs(turned) + 0.78) * Math.PI; this.pitch = 0; this.tell(); }
         else if (performance.now() - d.time > 90) this.velocity = 0;
         return;
       }
