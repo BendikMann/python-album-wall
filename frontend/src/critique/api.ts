@@ -24,9 +24,12 @@ export interface Paper {
 }
 /** A review that someone else keeps in their own copy of the album. */
 export interface Elsewhere { id: number; username: string; album: number; title: string; text: string; look: Look; written_at: string }
+/** One of the made-up people who review, and stand in the room. */
+export interface Critic { key: string; name: string; job: string; /** The question they ask of every record. */ asks: string }
 export interface Critique {
   username: string;
   can_write: boolean;
+  critics: Critic[];
   papers: Paper[];
   mail: { letters: Paper[]; count: number };
   bin: Paper[];

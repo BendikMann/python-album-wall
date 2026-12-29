@@ -3,6 +3,7 @@ import type { Album } from "../data";
 import type { AlbumWall, Held } from "../wall";
 import { change, load, send, takeOut, type Critique as Everything, type Draft, type Elsewhere, type Paper, type Spot } from "./api";
 import type { Board } from "./board";
+import { Cast } from "./cast";
 import { Desk, noteWidth, type Action, type Leaf } from "./desk";
 import { busy, carry, crush, el, place, type Target } from "./hands";
 import { Furniture, Pinned } from "./room";
@@ -21,7 +22,7 @@ interface Around {
   join: string;
 }
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const nothing: Everything = { username: "", can_write: false, papers: [], mail: { letters: [], count: 0 }, bin: [], elsewhere: {} };
+const nothing: Everything = { username: "", can_write: false, critics: [], papers: [], mail: { letters: [], count: 0 }, bin: [], elsewhere: {} };
 const pick = <T,>(from: T[]) => from[Math.floor(Math.random() * from.length)];
 const THROWN = ["Straight in.", "Didn't touch the rim.", "Harsh. Fair, but harsh.", "The critics will hear about this.", "It never happened."];
 const STUCK = ["There. It's on the record now.", "Stuck. Bold of you.", "They'll love that.", "It's a bit crooked. Leave it."];
@@ -33,6 +34,9 @@ export class Critique {
   private stuck: Stuck;
   private furniture: Record<"mail" | "bin", Furniture>;
   private pinned: Pinned;
+  private cast: Cast;
+  /** How many papers of each critic were read here, so that the next one comes up. */
+  private read = new Map<string, number>();
   private holding: Held | null = null;
   private turn = 0;
   private near = el(`<nav id="nearby" aria-label="In the room" hidden><p></p><div></div></nav>`);
@@ -45,6 +49,7 @@ export class Critique {
     const on = { mail: () => this.goTo("mail"), letter: (id: number) => this.open(id), bin: () => (wall.looksClosely ? this.rummage() : this.goTo("bin")) };
     this.furniture = { mail: new Furniture("mail", wall, on), bin: new Furniture("bin", wall, on) };
     this.furniture.mail.update = (dt) => this.stuck.update(dt);
+    this.cast = new Cast(wall, (key) => this.meet(key));
     this.pinned = new Pinned(around.board, (id) => this.open(id));
     wall.papers = { tap: (id) => (id === PAGES ? this.lookInside() : this.tapNote(id)), grab: (id, e) => this.grab(id, e) };
     document.body.append(this.near, this.status);
@@ -52,6 +57,7 @@ export class Critique {
     this.desk.onGrab = (note, node, e) => void this.grabOnPage(note, node, e);
     byId("mail").onclick = () => this.goTo("mail");
     byId("bin").onclick = () => this.goTo("bin");
+    byId("critics").onclick = () => this.meet(this.cast.critics[0].key);
     byId("stick").onclick = () => this.writeNote();
     byId("inside").onclick = () => this.lookInside();
     byId("review").onclick = () => this.writeReview();
@@ -67,6 +73,7 @@ export class Critique {
     await loadHands();
     await this.fetch(0, true);
     for (const id of ["mail", "bin"]) byId(id).hidden = false;
+    byId("critics").hidden = !this.cast.critics.length;
     if (this.holding) this.held(this.holding);
   }
 
@@ -76,7 +83,7 @@ export class Critique {
     if (now === this.known) return;
     const moved = owner.username !== this.all.username;
     this.known = now;
-    if (moved) { this.leave(); this.all = nothing; this.furnish(); }
+    if (moved) { this.leave(); this.all = nothing; this.read.clear(); this.furnish(); }
     // A critic needs a moment to look at something new.
     void this.fetch(moved ? 0 : 2500);
   }
@@ -88,6 +95,7 @@ export class Critique {
     const { username } = this.wall.contents.owner, all = await load(username).catch(() => null);
     if (turn !== this.turn || !all || this.wall.contents.owner.username !== username) return;
     this.all = all;
+    if (all.critics?.length) this.cast.critics = all.critics; // the same ones come to every wall
     this.known ||= `${username} ${this.wall.contents.stacks.flatMap((s) => s.albums.map((a) => a.id)).sort().join()}`;
     const furnished = this.furnish();
     if (!first) await furnished; // the buttons don't have to wait for it
@@ -112,7 +120,8 @@ export class Critique {
       const sealed = this.all.mail.letters.filter((l) => !l.opened).length;
       byId("mail").textContent = this.mine ? (sealed ? `Mail (${sealed} new)` : "Mail") : "Leave a letter";
       byId("bin").textContent = this.all.bin.length ? `Bin (${this.all.bin.length})` : "Bin";
-      if (!this.near.hidden) this.goTo(this.near.dataset.at as "mail" | "bin");
+      const { at } = this.near.dataset;
+      if (!this.near.hidden) { if (at === "mail" || at === "bin") this.goTo(at); else this.meet(at!, false); }
     }
     if (this.holding) this.held(this.holding);
     if (only !== "room") await this.hang();
@@ -131,6 +140,7 @@ export class Critique {
   /** The mail, the bin and what is pinned up. One after the other, so that there is little to do in each frame. */
   private async stand() {
     for (const it of Object.values(this.furniture)) if (it.isOld) await this.wall.extend(it);
+    if (this.cast.isOld) await this.wall.extend(this.cast);
     const letters = this.all.papers.filter((p) => p.kind === "letter"), now = letters.map((l) => l.id).join();
     if (now === this.pinning) return;
     this.pinning = now;
@@ -440,12 +450,43 @@ export class Critique {
       if (this.all.bin.length) buttons.push({ text: "Dig through it", run: () => this.rummage() });
     }
     buttons.push({ text: "Back to the records", quiet: true, run: () => this.leave() });
-    this.near.dataset.at = thing;
+    this.offer(thing, words, buttons);
+  }
+  /** What there is to say and do at something in the room. */
+  private offer(at: string, words: string, buttons: Action[]) {
+    this.near.dataset.at = at;
     this.near.querySelector("p")!.textContent = words;
     this.near.querySelector("div")!.replaceChildren(...buttons.map(({ text, run }) => { const b = document.createElement("button"); b.textContent = text; b.onclick = () => run(b); return b; }));
     this.near.hidden = false;
   }
-  /** Back from the mail or the bin to the records. */
+
+  /** Goes up to one of the critics, who has something to say about the records here. */
+  private meet(key: string, greet = true) {
+    const { critics } = this.cast, i = critics.findIndex((c) => c.key === key), at = this.cast.viewpoint(key);
+    if (!at) return;
+    this.wall.approach(at);
+    if (greet) this.cast.greet(key);
+    document.body.classList.add("up-close");
+    const { name, job, asks } = critics[i], next = critics[(i + 1) % critics.length], theirs = this.by(name), notes = theirs.filter((p) => p.kind === "note").length, reviews = theirs.length - notes;
+    const some = (n: number, what: string) => (n ? [n === 1 ? `one ${what}` : `${n} ${what}s`] : []), left = [...some(notes, "note"), ...some(reviews, "review")].join(" and ");
+    const buttons: Action[] = [], paper = theirs[(this.read.get(key) ?? 0) % theirs.length];
+    if (paper) {
+      const { title } = this.album(paper.album)!;
+      buttons.push({ text: `Read the ${paper.kind} on ${title.length > 34 ? `${title.slice(0, 32).trimEnd()}…` : title}`, run: () => { this.read.set(key, (this.read.get(key) ?? 0) + 1); void this.readAt(paper); } });
+    }
+    buttons.push({ text: `Meet ${next.name}`, quiet: true, run: () => this.meet(next.key) }, { text: "Back to the records", quiet: true, run: () => this.leave() });
+    this.offer(key, `${name}, ${job}. Asks of every record: “${asks}” ${left ? `Left ${left} here.` : "Hasn’t written anything here yet."}`, buttons);
+  }
+  /** What a critic wrote about the albums on this wall, the newest first. */
+  private by(name: string) { return this.all.papers.filter((p) => p.by.house && p.by.name === name && p.kind !== "letter" && this.album(p.album)).sort((a, b) => b.id - a.id); }
+  /** Takes down the album that a paper is about, and shows the paper. */
+  private async readAt(paper: Paper) {
+    this.leave();
+    await this.wall.open(paper.album!);
+    if (this.holding?.album.id !== paper.album) return; // someone did something else in the meantime
+    if (paper.kind === "review") this.open(paper.id); else this.readNote(paper);
+  }
+  /** Back to the records from whatever someone went up to. */
   leave() {
     if (this.near.hidden) return;
     this.near.hidden = true;

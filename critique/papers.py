@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from chronology.models import FavoriteAlbum
 from critique import house, stationery
-from critique.cast import introduce
+from critique.cast import CRITICS, REVIEWERS, introduce
 from critique.models import Paper
 
 EACH_HOUR = 40
@@ -194,6 +194,10 @@ def critique_as_json(wall, viewer):
         "version": 1,
         "username": wall.get_username(),
         "can_write": viewer.is_authenticated,
+        # They stand in the room.
+        "critics": [
+            {"key": key, "name": CRITICS[key].name, "job": CRITICS[key].job, "asks": CRITICS[key].asks} for key in REVIEWERS
+        ],
         "papers": [paper_as_json(paper, viewer) for paper in papers.public()],
         "mail": {
             # Visitors see how high the pile is, and nothing else.

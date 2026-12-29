@@ -60,7 +60,8 @@ const critique = () => {
     spot: { x: pick([-0.28, 0.3, 0.05], id), y: pick([-0.3, 0.27, 0.1], id), turn: pick([-0.12, 0.05, 0.16], id) }, written_at: "2026-12-26T05:00:00Z", opened: false, pinned: false, yours_to_move: true, ...more });
   const papers = albums.flatMap((a) => [...Array.from({ length: a.id % 3 ? a.id % 3 - 1 : 3 }, () => paper("note", { album: a.id })), ...(a.id % 3 ? [] : [paper("review", { album: a.id, title: "Loud, and proud of it", text: "Side one is an argument. Side two is the apology. ".repeat(20) })])]);
   papers.push(...[1, 2, 3].map(() => paper("letter", { pinned: true, opened: true })));
-  return { username: "Sample", can_write: true, papers, mail: { letters: [1, 2, 3, 4].map(() => paper("letter")), count: 4 }, bin: [1, 2, 3].map(() => paper("note", { album: albums[0].id })), elsewhere: {} };
+  const critics = [["gordon", "Gordon Pell"], ["roz", "Roz Tempest"], ["connie", "Connie Vane"], ["abel", "Mr. Abel"], ["ottoline", "Ottoline Reeve"]].map(([key, name]) => ({ key, name, job: "critic", asks: "Is it any good?" }));
+  return { username: "Sample", can_write: true, critics, papers, mail: { letters: [1, 2, 3, 4].map(() => paper("letter")), count: 4 }, bin: [1, 2, 3].map(() => paper("note", { album: albums[0].id })), elsewhere: {} };
 };
 const server = createServer((ask, answer) => {
   const path = ask.url.split("?")[0], file = join(dist, path === "/" ? "index.html" : path);

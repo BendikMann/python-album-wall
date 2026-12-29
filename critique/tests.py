@@ -259,6 +259,14 @@ class HouseTests(CritiqueTestCase):
         User.objects.create_user("empty")
         self.assertEqual(self.room(None, "empty")["mail"]["count"], 1)
 
+    def test_those_who_review_stand_in_the_room(self):
+        critics = self.room(None)["critics"]
+        self.assertEqual([critic["key"] for critic in critics], REVIEWERS)
+        self.assertEqual(critics[0], {
+            "key": "gordon", "name": "Gordon Pell", "job": "retired driving examiner",
+            "asks": "Does it do what it set out to do, without a fault?",
+        })
+
     def test_nothing_comes_back_after_the_trash_was_taken_out(self):
         for paper in self.room(self.owner)["papers"]:
             self.change(self.owner, paper, binned=True)

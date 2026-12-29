@@ -47,6 +47,8 @@ The 3D wall is in `frontend/`, and its README explains it. After changing it, ru
 
 Finding similar and opposite walls is the `discovery` app, described in `documentation/discovery.md`. `python manage.py sample_walls` runs the site with made-up people, on its own database.
 
+`documentation/art_to_commission.md` lists the placeholder art that still has to be replaced.
+
 Notes, reviews, letters and the made-up critics are the `critique` app, described in `documentation/critique.md`.
 
 Production settings come from environment variables or `.env` (see `.env.example`):

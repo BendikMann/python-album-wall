@@ -16,6 +16,13 @@ import { breath } from "./stuck";
 const LETTER = { w: 0.66, h: 0.44 }, MOST = 8; // the letters on top of the pile are drawn one by one
 type Thing = "mail" | "bin";
 
+/** Where the mail and the bin stand: on the cabinet beside the speaker, or on a small table where there is no cabinet. */
+export function places(style: RoomStyle, { space, left, right }: Layout): Record<Thing, THREE.Vector3> {
+  if (style.id === "bar") return { mail: new THREE.Vector3(left - 0.15, space.floor + 2.05, 0.95), bin: new THREE.Vector3(right + 0.55, space.floor, 1) };
+  const mid = (space.left + space.right) / 2, w = Math.min(6.4, space.right - space.left - 4.6);
+  return { mail: new THREE.Vector3(mid - w * 0.27, space.floor + 1.8, 0.7), bin: new THREE.Vector3(mid + w / 2 + 0.02, space.floor, 1.75) };
+}
+
 const said = (object: THREE.Object3D | null) => { for (let o = object; o; o = o.parent) if (o.userData.critique) return o.userData.critique as { letter?: number }; return {}; };
 
 export class Furniture implements Extension {
@@ -33,7 +40,7 @@ export class Furniture implements Extension {
   width() { return 0; }
 
   build({ style, layout }: { style: RoomStyle; layout: Layout }) {
-    const { mail, bin } = this.stand(style, layout);
+    const { mail, bin } = places(style, layout);
     this.built = this.contents();
     return this.thing === "mail" ? this.tray(mail, style.id === "bar" ? layout.space.floor : null, style.id) : this.basket(bin, style.id);
   }
@@ -42,16 +49,9 @@ export class Furniture implements Extension {
   /** Whether it shows something else than what is in it now. */
   get isOld() { return this.built !== this.contents(); }
 
-  /** On the cabinet beside the speaker, or on a small table where there is no cabinet. */
-  private stand(style: RoomStyle, { space, left, right }: Layout): Record<Thing, THREE.Vector3> {
-    if (style.id === "bar") return { mail: new THREE.Vector3(left - 0.15, space.floor + 2.05, 0.95), bin: new THREE.Vector3(right + 0.55, space.floor, 1) };
-    const mid = (space.left + space.right) / 2, w = Math.min(6.4, space.right - space.left - 4.6);
-    return { mail: new THREE.Vector3(mid - w * 0.27, space.floor + 1.8, 0.7), bin: new THREE.Vector3(mid + w / 2 + 0.02, space.floor, 1.75) };
-  }
-
   /** Where to stand to look at one of them. */
   viewpoint(): Viewpoint {
-    const { style, layout } = this.wall.standing, { thing } = this, down = thing === "mail" ? 0.72 : 1, look = this.stand(style, layout)[thing], far = thing === "mail" ? this.wall.distanceFor(1.75, 1.5) : this.wall.distanceFor(1.7, 1.9);
+    const { style, layout } = this.wall.standing, { thing } = this, down = thing === "mail" ? 0.72 : 1, look = places(style, layout)[thing], far = thing === "mail" ? this.wall.distanceFor(1.75, 1.5) : this.wall.distanceFor(1.7, 1.9);
     look.y += thing === "mail" ? 0.05 : 0.6;
     return { at: look.add(new THREE.Vector3(0, Math.sin(down) * far, Math.cos(down) * far)), down };
   }

@@ -537,6 +537,9 @@ export class AlbumWall {
     return there.length ? there.reduce((sum, { it }) => sum + it.width(sleeve, rows * PITCH), BESIDE) : 0;
   }
 
+  /** Gets the shaders of something ready before it is shown. */
+  async warmUp(object: THREE.Object3D) { await this.renderer.compileAsync(object, this.camera, this.scene).catch(() => {}); await this.learn(); }
+
   /** From how far away something this large fills the view. */
   distanceFor(width: number, height: number) { return Math.max(height, width / this.camera.aspect) / 2 / TAN; }
   get looksClosely() { return !!this.viewpoint; }
