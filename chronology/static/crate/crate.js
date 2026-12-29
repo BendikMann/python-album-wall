@@ -73,10 +73,20 @@ class Crate {
     this.#fit();
     this.input.focus();
     this.#look("");
+    this.#welcome();
     offerUndo(wall, this.node, this.#takenBack).then((tag) => (this.#tag = tag));
   }
 
   // ---- What is on the screen ----
+
+  /** Ottoline comes once the crate is out, because a phone has enough to do until then. */
+  async #welcome() {
+    await pause(1000);
+    // Placeholder art: see documentation/art_to_commission.md
+    this.portrait.src = new URL("../cast/ottoline.webp", import.meta.url).href;
+    await this.portrait.decode().catch(() => {});
+    this.guest.classList.remove("is-away");
+  }
 
   #build() {
     this.input = el("input", {
@@ -106,10 +116,9 @@ class Crate {
     this.count = new Count(number, (count) => this.bin.pad(fillers(count, this.bin.records.length)));
 
     this.words = el("span");
-    this.guest = el("aside.crate-guest", {},
-      el("p", {}, this.words, el("small", {}, `${NAME}, ${JOB}`)),
-      // Placeholder art: see documentation/art_to_commission.md
-      el("i", {}, el("img", { src: new URL("../cast/ottoline.webp", import.meta.url).href, alt: "" })));
+    this.portrait = el("img", { alt: "", decoding: "async" });
+    this.guest = el("aside.crate-guest.is-away", {},
+      el("p", {}, this.words, el("small", {}, `${NAME}, ${JOB}`)), el("i", {}, this.portrait));
     this.words.textContent = remark(null);
 
     this.sleeve = el("div.crate-sleeve");

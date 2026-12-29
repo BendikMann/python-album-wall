@@ -101,10 +101,10 @@
 /* Ottoline, who stands beside the crate. On a phone she looks over the card. */
 .crate-guest { --tall: min(calc(var(--view, 100vh) * .62), 620px); position: absolute; right: max(12px, calc(25% - var(--size) * .34 - var(--tall) * .25)); bottom: -4vh; display: grid; justify-items: center; pointer-events: none; transition: transform .5s, opacity .3s; }
 .crate-guest i { width: calc(var(--tall) / 2); height: var(--tall); overflow: hidden; }
-.crate-guest img { display: block; width: 100%; filter: brightness(.9); }
+.crate-guest img { display: block; width: 100%; }
 .crate-guest p { width: max-content; max-width: 230px; margin-bottom: 8px; padding: 9px 13px 8px; border-radius: 2px; background: #f4ead2; color: #2b2320; box-shadow: 0 8px 20px rgb(0 0 0 / .5); font-size: 17px; line-height: 1.2; }
 .crate-guest small { display: block; margin-top: 4px; font-size: 14px; color: #54463b; }
-.crate:not([data-scene="browse"]) .crate-guest { opacity: 0; transform: translateX(60px); }
+.crate:not([data-scene="browse"]) .crate-guest, .crate-guest.is-away { opacity: 0; transform: translateX(60px); }
 
 .crate-tag { position: absolute; z-index: 1; left: 19%; right: 19%; bottom: 7%; display: flex; align-items: center; gap: 12px; color: #1f1007; }
 .crate-tag p { flex: 1; min-width: 0; padding: 9px 12px; background: #d9a441; border-radius: 2px; box-shadow: 0 4px 9px rgb(0 0 0 / .45); transform: rotate(-.7deg); }
