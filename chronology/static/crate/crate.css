@@ -98,11 +98,10 @@
 .crate .crate-count { min-height: 6.4em; padding-top: 10px; font-size: 16px; line-height: 1.25; color: #54463b; }
 .crate-count strong { display: block; font: 700 34px/1.15 "Crate Stencil", Rockwell, serif; font-variant-numeric: tabular-nums; color: #7c2d1c; }
 
-/* Ottoline, who stands beside the crate. On a phone she looks over the card. */
-.crate-guest { --tall: min(calc(var(--view, 100vh) * .62), 620px); position: absolute; right: max(12px, calc(25% - var(--size) * .34 - var(--tall) * .25)); bottom: -4vh; display: grid; justify-items: center; pointer-events: none; transition: transform .5s, opacity .3s; }
-.crate-guest i { width: calc(var(--tall) / 2); height: var(--tall); overflow: hidden; }
-.crate-guest img { display: block; width: 100%; }
-.crate-guest p { width: max-content; max-width: 230px; margin-bottom: 8px; padding: 9px 13px 8px; border-radius: 2px; background: #f4ead2; color: #2b2320; box-shadow: 0 8px 20px rgb(0 0 0 / .5); font-size: 17px; line-height: 1.2; }
+/* Ottoline, who stands at the far side of the crate with a hand on its edge. The crate and the records are in front of her. */
+.crate-guest { --tall: calc(var(--size) * 2.1); position: absolute; inset: 0; pointer-events: none; transition: transform .5s, opacity .3s; }
+.crate-guest img { position: absolute; left: calc(50% + var(--size) * .51); bottom: calc(var(--size) * 1.68 - var(--tall)); height: var(--tall); filter: brightness(.86); }
+.crate-guest p { position: absolute; z-index: 1; right: 16px; bottom: 20px; width: max-content; max-width: 230px; padding: 9px 13px 8px; border-radius: 2px; background: #f4ead2; color: #2b2320; box-shadow: 0 8px 20px rgb(0 0 0 / .5); font-size: 17px; line-height: 1.2; }
 .crate-guest small { display: block; margin-top: 4px; font-size: 14px; color: #54463b; }
 .crate:not([data-scene="browse"]) .crate-guest, .crate-guest.is-away { opacity: 0; transform: translateX(60px); }
 
@@ -206,17 +205,19 @@
   .crate[data-scene="browse"] > .crate-undo { display: none; }
   .crate[data-scene="hold"] > .crate-undo { display: none; }
 }
-/* On a phone, Ottoline only looks over the top of something. */
-@media (max-aspect-ratio: 1/1), (max-width: 760px), (max-height: 480px) {
-  .crate-guest { --tall: 72px; top: 4px; right: 20px; bottom: auto; display: flex; align-items: center; gap: 8px; }
-  .crate-guest i { width: 66px; }
-  .crate-guest p { max-width: min(190px, calc(100vw - 290px)); margin: 0; padding: 0; background: none; box-shadow: none; color: var(--chalk); font-size: 15px; line-height: 1.1; text-align: right; }
+/* On a phone she looks over the records, from behind. How large she is depends on the room between those and the card. */
+@media (max-aspect-ratio: 1/1), (max-width: 760px) {
+  .crate-guest { --tall: clamp(0px, (var(--view, 100vh) - var(--size) * 1.66 - 188px) * 5.7, var(--size) * 2.3); }
+  .crate-guest img { left: calc(50% - var(--tall) * .1); bottom: calc(10px + var(--size) * 1.66 - var(--tall) * .8); }
+  .crate-guest p { right: calc(50% - var(--tall) * .03); bottom: calc(var(--size) * 1.66 + 22px); max-width: calc(50vw - 26px); padding: 0; background: none; box-shadow: none; color: var(--chalk); font-size: 16px; line-height: 1.1; text-align: right; }
   .crate-guest small { display: none; }
 }
 /* A phone on its side: next to the crate there is more room than on it. */
 @media (min-aspect-ratio: 1/1) and (min-width: 761px) and (max-height: 480px) {
   .crate-card { top: 25%; }
   .crate .crate-count { min-height: 4.6em; }
+  .crate-guest p { bottom: 8px; padding: 5px 10px 4px; font-size: 15px; }
+  .crate-guest small { display: none; }
   .crate-tag { left: 100%; right: auto; bottom: 30%; width: calc(50vw - var(--size) * .8 - 20px); display: grid; }
 }
 @keyframes crate-note-up { from { opacity: 0; transform: translate(-50%, 30%) rotate(-5deg); } }

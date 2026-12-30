@@ -43,17 +43,19 @@ something is only used where that is known.
 **To let one of the others review,** give them a `taste` and `reviews=True` in `cast.py`, and lines in every list of `lines.py`.
 The tests say what is missing.
 
-**While someone looks around,** each of the five turns up at one moment that suits them, says one thing, and is gone after it:
+**While someone looks around,** one of the five may be there. They are as large as life, and there because of what they are doing:
 
-| Who | When | Why |
+| Who | Where | What they are doing |
 | --- | --- | --- |
-| Mr. Abel | At the mail | He puts notes under doors, so he took the letters in |
-| Ottoline | At the crate, while looking for an album | She finds what is related. The clerk still judges what is pulled out |
-| Connie | When an album is turned over | The names of those who did the work are on the back |
-| Roz | When the record slides out | Somebody is about to dance |
-| Gordon | At the bin | He counts the faults |
+| Mr. Abel | Beside the mail tray | He brought the letters up, and lays one on the pile |
+| Gordon | On a stool beside the bin | He marks what was thrown away |
+| Ottoline | At the far side of the crate, with a hand on its edge | She helps to find what is related. The clerk still judges what is pulled out |
+| Whoever wrote the page inside an album | Beside whoever holds that album, or reads that page | They want to know what you think of it |
+| Connie | The same place, when an album without a page is turned over | She reads the names of those who did the work |
+| Roz | The same place, when the record slides out | She holds out her hands for it, to put it on |
 
-They are never all there at once, and never on display. **Their pictures are placeholder art**: `art_to_commission.md` says
+Beside an album they are partly behind it. **Look at …** turns the view to them, which on a phone is the only way to see them.
+There is never more than one, nobody is there on display, and nobody stands in front of what you came for. **Their pictures are placeholder art**: `art_to_commission.md` says
 what to order, and where to put it. A line there is about the moment, and claims nothing about the record.
 
 They have a job under their name, which people never do, so nobody can be taken for a critic or the other way around.

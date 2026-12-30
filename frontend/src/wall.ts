@@ -89,6 +89,9 @@ export class AlbumWall {
   private extensions: Extended[] = [];
   papers?: Papers;
   private viewpoint: Viewpoint | null = null;
+  /** How far to the right of the album in hand someone looks, and where that album ends. Both are slopes from the camera. */
+  private aside = 0;
+  private edge = 0;
   private down = 0;
   private visit = 0;
   private arriving: (() => void) | null = null;
@@ -543,6 +546,12 @@ export class AlbumWall {
   /** From how far away something this large fills the view. */
   distanceFor(width: number, height: number) { return Math.max(height, width / this.camera.aspect) / 2 / TAN; }
   get looksClosely() { return !!this.viewpoint; }
+  /** Where somebody stands who looks along at the album in hand: past its right edge, and a few steps behind it. */
+  besideHeld(away = 4.6) { return { x: this.scroll + this.edge * away + 0.4, z: this.heldFrom - away }; }
+  private heldFrom = 0;
+  /** Turns to whoever stands there, or back to the album. */
+  lookAside(to: { x: number; z: number } | null) { this.aside = to ? (to.x - this.scroll) / (this.heldFrom - to.z) : 0; }
+  get looksAside() { return !!this.held && !!this.aside; }
   /** Goes up to something in the room, or back to the records. */
   approach(viewpoint: Viewpoint | null) {
     this.putBack();
@@ -596,6 +605,7 @@ export class AlbumWall {
     if (!this.held) return;
     for (const s of this.stacks[this.held.stack].sleeves) s.putDown();
     this.held = null;
+    this.aside = 0;
     this.tell();
   }
   /** Flips through the stack: 1 is one older, -1 one newer. */
@@ -868,7 +878,8 @@ export class AlbumWall {
         else if (this.viewpoint) this.on.left();
         return;
       }
-      if (!hit || this.stackOf(hit) !== this.held.stack) this.putBack();
+      if (this.aside) this.on.left();
+      else if (!hit || this.stackOf(hit) !== this.held.stack) this.putBack();
       else if (hit === this.current()) this.turnOver();
       else this.flip(hit.place > this.held.at ? 1 : -1);
     };
@@ -956,6 +967,8 @@ export class AlbumWall {
       this.wallDrift() + ((f.y[0] + f.y[1]) / 2) * TAN * D - (tall > 1.2 ? 0.09 : 0),
       z - D,
     );
+    this.edge = (center.x + e.width / 2 - this.scroll) / D;
+    this.heldFrom = z;
     const below = this.wallDrift() - TAN * D - 0.4; // under the bottom edge of the view
     const sway = this.calm.matches ? 0 : 1, away = Math.abs(Math.sin(this.yaw));
     sleeves.forEach((s, i) => {
@@ -995,7 +1008,7 @@ export class AlbumWall {
     if (v) c.position.lerp(this.step.set(v.at.x + this.look.x * 0.06 * sway, v.at.y + this.look.y * 0.04 * sway, v.at.z), dt ? 1 - Math.exp(-3.4 * dt) : 1);
     else c.position.lerp(this.step.set(x + this.look.x * 0.2 * sway, y + this.look.y * 0.1 * sway, z), ease);
     this.down = dt ? THREE.MathUtils.damp(this.down, v?.down ?? 0, 3.8, dt) : v?.down ?? 0;
-    const turn = this.held || v ? 0 : clamp((this.scrollGoal - this.scroll) * -0.05, -0.12, 0.12) + this.look.x * 0.03 * sway;
+    const turn = this.held ? -Math.atan(this.aside) * 0.78 : v ? 0 : clamp((this.scrollGoal - this.scroll) * -0.05, -0.12, 0.12) + this.look.x * 0.03 * sway;
     c.rotation.set(-this.look.y * 0.018 * sway - (this.held ? 0 : this.back * 0.03) - this.down, THREE.MathUtils.lerp(c.rotation.y, turn, ease), 0);
   }
   private step = new THREE.Vector3();

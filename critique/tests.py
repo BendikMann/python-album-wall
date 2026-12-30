@@ -267,6 +267,8 @@ class HouseTests(CritiqueTestCase):
         self.assertEqual(critics[0], {"key": "gordon", "name": "Gordon Pell", "job": "retired driving examiner"})
         for key in REVIEWERS:
             self.assertIsNotNone(finders.find(f"cast/{key}.webp"), f"{key} has no picture")
+        for pose in ("gordon-bin", "ottoline-crate"):
+            self.assertIsNotNone(finders.find(f"cast/{pose}.webp"), f"{pose} has no picture")
 
     def test_the_crate_knows_who_ottoline_is(self):
         script = Path(finders.find("crate/ottoline.js")).read_text(encoding="utf-8")

@@ -51,9 +51,9 @@ export class Furniture implements Extension {
 
   /** Where to stand to look at one of them. */
   viewpoint(): Viewpoint {
-    const { style, layout } = this.wall.standing, { thing } = this, down = thing === "mail" ? 0.55 : 0.62, look = places(style, layout)[thing], far = thing === "mail" ? this.wall.distanceFor(1.75, 1.95) : this.wall.distanceFor(2.25, 2.8);
-    if (thing === "bin") look.x -= 0.45;
-    look.y += thing === "mail" ? 0.26 : 0.75; // with room for whoever waits there
+    const { style, layout } = this.wall.standing, { thing } = this, down = thing === "mail" ? 0.42 : 0.5, look = places(style, layout)[thing], far = thing === "mail" ? this.wall.distanceFor(3, 4.1) : this.wall.distanceFor(3.3, 4.7);
+    // With whoever is there in view: someone who stands beside the tray, or sits beside the bin.
+    look.add(thing === "mail" ? new THREE.Vector3(0.72, 1.32, 0.5) : new THREE.Vector3(0.62, 1.8, 0));
     return { at: look.add(new THREE.Vector3(0, Math.sin(down) * far, Math.cos(down) * far)), down };
   }
 

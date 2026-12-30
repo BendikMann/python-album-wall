@@ -29,11 +29,13 @@ export class Desk {
   /** Someone pulls at a note that is stuck to a page. */
   onGrab?: (note: Paper, node: HTMLElement, e: PointerEvent) => void;
   onNote?: (note: Paper, back: () => void) => void;
+  /** A page is open, or nothing is any more. */
+  onLeaf?: (paper: Paper | null) => void;
 
   constructor() {
     document.body.append(this.dialog);
     this.dialog.querySelector<HTMLElement>(".leave")!.onclick = () => this.close();
-    this.dialog.addEventListener("close", () => { const { closed } = this; this.closed = undefined; this.top.replaceChildren(); closed?.(); });
+    this.dialog.addEventListener("close", () => { const { closed } = this; this.closed = undefined; this.top.replaceChildren(); this.onLeaf?.(null); closed?.(); });
     // A click beside everything puts it down. Not one that began on a paper, such as when selecting text.
     let began: EventTarget | null = null;
     this.dialog.addEventListener("pointerdown", (e) => { began = e.target; });
@@ -75,6 +77,7 @@ export class Desk {
   /** Pages from a sleeve, or a letter. The first is on top, and the others wait behind it. */
   read(leaves: Leaf[], at = 0, closed?: () => void) {
     const leaf = leaves[at], page = this.page(leaf);
+    this.onLeaf?.("by" in leaf.paper ? leaf.paper : null);
     const heading = el(`<p class="found"></p>`), flip = el(`<div class="flip"></div>`);
     heading.textContent = leaf.heading;
     if (leaves.length > 1) {

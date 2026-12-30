@@ -1,9 +1,9 @@
 import "./critique.css";
 import type { Album } from "../data";
 import type { AlbumWall, Held } from "../wall";
-import { change, load, send, takeOut, type Critique as Everything, type Draft, type Elsewhere, type Paper, type Spot } from "./api";
+import { change, load, send, takeOut, type Critic, type Critique as Everything, type Draft, type Elsewhere, type Paper, type Spot } from "./api";
 import type { Board } from "./board";
-import { Caller, Waiting } from "./cast";
+import { Company, Voice } from "./cast";
 import { Desk, noteWidth, type Action, type Leaf } from "./desk";
 import { busy, carry, crush, el, place, type Target } from "./hands";
 import { Furniture, Pinned } from "./room";
@@ -35,9 +35,11 @@ export class Critique {
   private stuck: Stuck;
   private furniture: Record<"mail" | "bin", Furniture>;
   private pinned: Pinned;
-  /** The reviewers: two in the room, and whoever looks in on an album in hand. */
-  private waiting: Waiting;
-  private caller = new Caller();
+  /** The reviewer who is in the room now, if any, and what they say about an album in hand. */
+  private company: Company;
+  private voice = new Voice((aside) => { const at = aside ? this.company.beside : null; this.wall.lookAside(at); return !!at; });
+  /** Whose page is open. */
+  private reading?: Critic;
   private said = { at: "", words: "" };
   private holding: Held | null = null;
   private turn = 0;
@@ -51,10 +53,15 @@ export class Critique {
     const on = { mail: () => this.goTo("mail"), letter: (id: number) => this.open(id), bin: () => (wall.looksClosely ? this.rummage() : this.goTo("bin")) };
     this.furniture = { mail: new Furniture("mail", wall, on), bin: new Furniture("bin", wall, on) };
     this.furniture.mail.update = (dt) => this.stuck.update(dt);
-    this.waiting = new Waiting(wall);
+    this.company = new Company(wall);
     this.pinned = new Pinned(around.board, (id) => this.open(id));
     wall.papers = { tap: (id) => (id === PAGES ? this.lookInside() : this.tapNote(id)), grab: (id, e) => this.grab(id, e) };
     document.body.append(this.near, this.status);
+    this.desk.onLeaf = (paper) => {
+      this.reading = paper?.kind === "review" && paper.by.house ? this.byName(paper.by.name) : undefined;
+      this.desk.dialog.classList.toggle("has-company", !!this.reading);
+      this.callOn(this.holding);
+    };
     this.desk.onNote = (note) => this.readNote(note, true);
     this.desk.onGrab = (note, node, e) => void this.grabOnPage(note, node, e);
     byId("mail").onclick = () => this.goTo("mail");
@@ -74,7 +81,7 @@ export class Critique {
     await loadHands();
     await this.fetch(0, true);
     for (const id of ["mail", "bin"]) byId(id).hidden = false;
-    void this.wall.extend(this.waiting);
+    void this.wall.extend(this.company);
     if (this.holding) this.held(this.holding);
   }
 
@@ -172,12 +179,19 @@ export class Critique {
   }
 
   private critic(key: string) { return this.all.critics?.find((c) => c.key === key); }
-  /** Connie comes for the names on the back, and Roz for the record. */
+  private byName(name: string) { return this.all.critics?.find((c) => c.name === name); }
+  /**
+   * Who stands beside an album in hand. Whoever wrote the page inside it does, for as long as it is out, or whoever wrote the page
+   * that is open. Otherwise Connie comes for the names on the back, and Roz for the record.
+   */
   private callOn(held: Held | null) {
-    const { id = 0, artist = "" } = held?.album ?? {};
-    if (held?.pulled) this.caller.come(this.critic("roz"), `out ${id}`, says.roz);
-    else if (held?.turned && !held.open) this.caller.come(this.critic("connie"), `back ${id}`, () => says.connie(artist));
-    else this.caller.come(undefined, "", String);
+    if (!held && !this.near.hidden) return; // someone is at the mail or the bin
+    const { id = 0, artist = "" } = held?.album ?? {}, cut = held && this.inside(held.album).cut[0], writer = held ? this.reading ?? (cut ? this.byName(cut.by.name) : undefined) : undefined;
+    const [who, why, words] = writer ? [writer, `page ${id} ${writer.key}`, () => says.writer(writer.key)]
+      : held?.pulled ? [this.critic("roz"), `out ${id}`, says.roz]
+        : held?.turned && !held.open ? [this.critic("connie"), `back ${id}`, () => says.connie(artist)] : [undefined, "", String];
+    this.company.come(who ? { picture: who.key, where: "beside", why } : null);
+    this.voice.come(who, why, words);
   }
 
   private say(text: string) {
@@ -461,18 +475,19 @@ export class Critique {
     // Whoever waits here says one thing, until there is something else to say it about.
     const at = `${thing} ${this.owner} ${thing === "mail" ? `${count} ${sealed}` : this.all.bin.length}`, who = this.critic(thing === "mail" ? "abel" : "gordon");
     if (this.near.hidden || at !== this.said.at) this.said = { at, words: thing === "mail" ? says.abel({ mine: this.mine, count, sealed }) : says.gordon(this.all.bin.length) };
-    this.waiting.come(who ? thing : null);
+    this.company.come(who ? { picture: thing === "mail" ? "abel" : "gordon-bin", where: thing, why: thing } : null);
     this.near.dataset.at = thing;
     this.near.querySelector(".says")!.textContent = who ? `${who.name}, ${who.job}: “${this.said.words}”` : "";
     this.near.querySelector(".there")!.textContent = words;
     this.near.querySelector("div")!.replaceChildren(...buttons.map(({ text, run }) => { const b = document.createElement("button"); b.textContent = text; b.onclick = () => run(b); return b; }));
     this.near.hidden = false;
   }
-  /** Back from the mail or the bin to the records. */
+  /** Back from the mail or the bin to the records, or from whoever is beside an album to the album. */
   leave() {
+    if (this.wall.looksAside) return this.voice.turn(false);
     if (this.near.hidden) return;
     this.near.hidden = true;
-    this.waiting.come(null);
+    this.callOn(this.holding);
     document.body.classList.remove("up-close");
     if (this.wall.looksClosely) this.wall.approach(null);
   }

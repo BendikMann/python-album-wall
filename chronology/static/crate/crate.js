@@ -83,7 +83,7 @@ class Crate {
   async #welcome() {
     await pause(1000);
     // Placeholder art: see documentation/art_to_commission.md
-    this.portrait.src = new URL("../cast/ottoline.webp", import.meta.url).href;
+    this.portrait.src = new URL("../cast/ottoline-crate.webp", import.meta.url).href;
     await this.portrait.decode().catch(() => {});
     this.guest.classList.remove("is-away");
   }
@@ -118,7 +118,7 @@ class Crate {
     this.words = el("span");
     this.portrait = el("img", { alt: "", decoding: "async" });
     this.guest = el("aside.crate-guest.is-away", {},
-      el("p", {}, this.words, el("small", {}, `${NAME}, ${JOB}`)), el("i", {}, this.portrait));
+      el("p", {}, this.words, el("small", {}, `${NAME}, ${JOB}`)), this.portrait);
     this.words.textContent = remark(null);
 
     this.sleeve = el("div.crate-sleeve");
