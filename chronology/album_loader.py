@@ -25,6 +25,9 @@ RETRY_AFTER = timedelta(minutes=5)
 # Lookups decide where an album goes, so they don't wait behind the downloads of scans.
 _lookups = ThreadPoolExecutor(max_workers=1, thread_name_prefix="album-lookup")
 _details = ThreadPoolExecutor(max_workers=1, thread_name_prefix="album-details")
+# All the scans of one album can take a minute. When many people add albums at once, each cover
+# would wait for all the scans before it, so the covers go first.
+_fronts = ThreadPoolExecutor(max_workers=3, thread_name_prefix="album-front")
 _queued = {}
 _lock = threading.Lock()
 
@@ -50,7 +53,7 @@ def get_albums(favorites, timeout=5):
         albums = Album.objects.in_bulk(list(releases))
     for album in due:
         if album.looked_up:
-            _run(_details, load_details, album.release)
+            _start_details(album)
     return albums
 
 
@@ -89,7 +92,28 @@ def look_up_and_continue(releases):
     look_up(releases)
     # The visitor may not be waiting any more, so don't leave the details for the next visit.
     for album in Album.objects.filter(pk__in=releases, looked_up=True, details_loaded=False):
+        _start_details(album)
+
+
+def _start_details(album):
+    if settings.LOAD_ALBUMS_IN_BACKGROUND and "front" not in album.scans:
+        with _lock:
+            has_started = ("load_details", str(album.release)) in _queued
+        # Never both at once, because they change the same album.
+        if not has_started:
+            _run(_fronts, load_front_and_continue, album.release)
+    else:
         _run(_details, load_details, album.release)
+
+
+def load_front_and_continue(release):
+    try:
+        _load_front(Album.objects.get(release=release))
+    except cover_art.CoverArtError as error:
+        logger.info("Could not load the front of %s yet: %s", release, error)
+    finally:
+        # This tries the front again if it is still missing, and remembers when that fails.
+        _run(_details, load_details, release)
 
 
 def look_up(releases):

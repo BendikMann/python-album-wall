@@ -24,6 +24,16 @@ uv run python manage.py runserver
 
 Open http://127.0.0.1:8000/accounts/signup/ and make an account. [Going public](documentation/cloudflare.md) is a separate step.
 
+## Playing on your own network
+
+This shows an address that phones on the same Wi-Fi can open:
+
+```powershell
+uv run python serve_local.py
+```
+
+If phones can't connect, Windows Firewall is probably blocking port 8000. Set `DJANGO_SECRET_KEY` in `.env` so that people stay logged in after a restart.
+
 ## Using a local copy of MusicBrainz
 
 The MusicBrainz website allows one request per second. MusicApp keeps [its own copy of the database](https://github.com/metabrainz/musicbrainz-docker),

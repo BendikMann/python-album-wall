@@ -6,7 +6,7 @@ from uuid import uuid4
 from xml.etree import ElementTree
 
 import musicbrainzngs
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
@@ -90,6 +90,38 @@ class EditionTests(TestCase):
         found = self._find([], [])
 
         self.assertEqual([side["name"] for side in found.discs[0]["sides"]], ["A", "B"])
+
+
+@override_settings(LOAD_ALBUMS_IN_BACKGROUND=True)
+class LoadingOrderTests(FakeMusicBrainz, TestCase):
+    """The threads are replaced, because each one would see its own empty database."""
+
+    def setUp(self):
+        super().setUp()
+        self.started = []
+        patcher = patch.object(album_loader, "_run", side_effect=lambda pool, function, release: self.started.append((pool, release)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.album = Album.objects.create(release=uuid4(), release_group=uuid4(), title="Title", artist="Artist", looked_up=True)
+
+    def test_front_goes_before_the_other_scans(self):
+        release = self.album.release
+        album_loader._start_details(self.album)
+        self.assertEqual(self.started, [(album_loader._fronts, release)])
+
+        with patch.object(cover_art, "save_front", side_effect=cover_art.CoverArtError("down")):
+            album_loader.load_front_and_continue(release)
+        self.assertEqual(self.started[1:], [(album_loader._details, release)])
+
+    def test_album_with_a_front_only_needs_the_rest(self):
+        self.album.scans = ["front"]
+        album_loader._start_details(self.album)
+        self.assertEqual(self.started, [(album_loader._details, self.album.release)])
+
+    def test_front_is_not_loaded_twice_at_once(self):
+        with patch.dict(album_loader._queued, {("load_details", str(self.album.release)): None}):
+            album_loader._start_details(self.album)
+        self.assertEqual(self.started, [])
 
 
 class LoadDetailsTests(FakeMusicBrainz, TestCase):
