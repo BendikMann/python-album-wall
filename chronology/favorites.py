@@ -14,9 +14,15 @@ class UndatedAlbumError(Exception):
     """Without a year, an album has no place on a wall."""
 
 
+class UnknownAlbumError(Exception):
+    """MusicBrainz has no such release."""
+
+
 def add_favorite(user, release, release_group):
     favorite = FavoriteAlbum(author=user, release=release, release_group=release_group)
     album = get_albums([favorite])[release]
+    if album.missing:
+        raise UnknownAlbumError("MusicBrainz doesn't have this album.")
     if album.looked_up:
         if album.released is None:
             raise UndatedAlbumError("MusicBrainz doesn't know which year this album is from.")
@@ -34,6 +40,8 @@ def get_stacks(user):
     by_year, unplaced = defaultdict(list), []
     for favorite in favorites:
         album = albums[favorite.release]
+        if album.missing:
+            continue  # MusicBrainz just said that there is no such album, and the favorite is gone with it
         if album.released:
             by_year[album.released.year].append((favorite, album))
         else:

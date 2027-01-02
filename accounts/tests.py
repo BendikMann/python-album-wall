@@ -102,6 +102,58 @@ class AuthViewTests(TestCase):
         self.assertTrue(Client().login(username="t@example.com", password="zebra-lamp-91"))
 
 
+@override_settings(LOGIN_TRIES_PER_NAME=3, LOGIN_TRIES_PER_VISITOR=5)
+class LoginLimitTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        for name in ("anna", "ben"):
+            User.objects.create_user(username=name, email=f"{name}@example.com", password="zebra-lamp-91")
+
+    def _try(self, name, password="wrong", address="10.0.0.1"):
+        response = self.client.post(reverse("login"), {"username": name, "password": password}, REMOTE_ADDR=address)
+        return "logged in" if response.status_code == 302 else response.context["form"].errors["__all__"][0]
+
+    def test_guessing_at_one_password_is_stopped_for_a_while(self):
+        # From a new address each time, and written differently, like someone who tries to get around it.
+        for number, name in enumerate(("anna@example.com", "Anna@Example.com ", "ANNA@EXAMPLE.COM")):
+            self.assertIn("don't go together", self._try(name, address=f"10.0.0.{number}"))
+        self.assertIn("Too many wrong tries", self._try("anna@example.com", "zebra-lamp-91", address="10.0.0.9"))
+        # Not through another door either, such as the admin's login, which doesn't use this form.
+        self.assertIsNone(authenticate(username="anna@example.com", password="zebra-lamp-91"))
+        self.assertEqual(self._try("ben@example.com", "zebra-lamp-91", address="10.0.0.9"), "logged in")
+
+        cache.clear()  # a quarter of an hour later
+        self.assertEqual(self._try("anna@example.com", "zebra-lamp-91"), "logged in")
+
+    def test_logging_in_forgets_the_wrong_tries(self):
+        for _ in range(3):
+            self._try("anna@example.com")
+            self._try("anna@example.com")
+            self.assertEqual(self._try("anna@example.com", "zebra-lamp-91", address="10.0.0.2"), "logged in")
+            self.client.logout()
+
+    def test_guessing_at_many_accounts_from_one_address_is_stopped(self):
+        for number in range(5):
+            self.assertIn("don't go together", self._try(f"nobody{number}@example.com"))
+        self.assertIn("Too many wrong tries", self._try("ben@example.com", "zebra-lamp-91"))
+        self.assertEqual(self._try("ben@example.com", "zebra-lamp-91", address="10.0.0.2"), "logged in")
+
+    @override_settings(SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"))
+    def test_behind_cloudflare_the_visitor_is_who_cloudflare_says(self):
+        # Every request comes from the tunnel on this computer, so that address says nothing.
+        for number in range(6):
+            self.assertIn("don't go together", self._try(f"nobody{number}@example.com", address="127.0.0.1"))
+        self.assertEqual(self._try("ben@example.com", "zebra-lamp-91", address="127.0.0.1"), "logged in")
+        self.client.logout()
+        for number in range(5):
+            self.client.post(reverse("login"), {"username": f"x{number}@example.com", "password": "x"}, HTTP_CF_CONNECTING_IP="203.0.113.7")
+        response = self.client.post(
+            reverse("login"), {"username": "ben@example.com", "password": "zebra-lamp-91"}, HTTP_CF_CONNECTING_IP="203.0.113.7"
+        )
+        self.assertIn("Too many wrong tries", response.context["form"].errors["__all__"][0])
+
+
 class UsernameTests(TestCase):
     def _sign_up(self, username, email="new@example.com"):
         return self.client.post(

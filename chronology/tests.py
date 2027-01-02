@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from musicbrainzngs import NetworkError
@@ -386,6 +386,54 @@ class PermanentWallTests(FakeMusicBrainz, TestCase):
             response = self.client.post(reverse("favorites-api"), body, content_type="application/json")
             self.assertEqual(response.status_code, 400, body[:40])
         self.assertEqual(self.client.get(reverse("wall-api", args=["nobody"])).status_code, 404)
+
+    @override_settings(FAVORITES_PER_HOUR=2)
+    def test_albums_can_not_be_added_without_end(self):
+        self._add(1997), self._add(1998)
+        body = {"release": uuid4(), "release_group": uuid4()}
+        response = self.client.post(reverse("favorites-api"), body, content_type="application/json")
+        self.assertEqual((response.status_code, "hour" in response.json()["error"]), (429, True))
+        self.assertEqual(FavoriteAlbum.objects.count(), 2)
+
+    @override_settings(FAVORITES_PER_HOUR=2)
+    def test_tries_with_albums_that_do_not_exist_count_as_well(self):
+        for status in (404, 404, 429):
+            self.unknown.add(release := uuid4())
+            body = {"release": release, "release_group": uuid4()}
+            self.assertEqual(self.client.post(reverse("favorites-api"), body, content_type="application/json").status_code, status)
+
+    def test_an_album_that_musicbrainz_does_not_have_is_refused(self):
+        self.unknown.add(release := uuid4())
+        body = {"release": release, "release_group": uuid4()}
+        for _ in range(2):
+            response = self.client.post(reverse("favorites-api"), body, content_type="application/json")
+            self.assertEqual((response.status_code, response.json()["error"]), (404, "MusicBrainz doesn't have this album."))
+        self.assertFalse(FavoriteAlbum.objects.exists())
+        self.assertEqual(self._wall()["unplaced"], 0)
+
+        # It can be added to MusicBrainz later. That is only looked for again after an hour.
+        self.unknown.clear()
+        self.assertEqual(self.client.post(reverse("favorites-api"), body, content_type="application/json").status_code, 404)
+        Album.objects.update(last_failure=timezone.now() - timedelta(hours=2))
+        self.assertEqual(self.client.post(reverse("favorites-api"), body, content_type="application/json").status_code, 201)
+        self.assertEqual(self._wall()["stacks"][0]["year"], 2024)
+
+    def test_an_album_saved_during_an_outage_goes_when_it_turns_out_not_to_exist(self):
+        real, made_up = uuid4(), uuid4()
+        self.unavailable |= {real, made_up}
+        for release in (real, made_up):
+            body = {"release": release, "release_group": uuid4()}
+            self.assertEqual(self.client.post(reverse("favorites-api"), body, content_type="application/json").status_code, 201)
+        self.assertEqual(self._wall()["unplaced"], 2)
+
+        # MusicBrainz is back long after the time to take an album back, and knows one of the two.
+        FavoriteAlbum.objects.update(submission_date=timezone.now() - timedelta(days=1))
+        Album.objects.update(last_failure=timezone.now() - timedelta(hours=1))
+        self.unavailable.clear()
+        self.unknown.add(made_up)
+        wall = self._wall()
+        self.assertEqual((wall["unplaced"], [album["release"] for album in wall["stacks"][0]["albums"]]), (0, [str(real)]))
+        self.assertEqual(list(FavoriteAlbum.objects.values_list("release", flat=True)), [real])
 
     def test_walls_from_before_albums_were_saved_still_load(self):
         # As in the old database: a favorite, and nothing else.

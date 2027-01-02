@@ -10,6 +10,7 @@ from django.core.cache import cache
 from django.core.validators import RegexValidator
 from django.db.models import Q
 
+from accounts import throttle
 from accounts.backends import LOGIN_NAME_LENGTH
 from chronology.models import Wall
 
@@ -37,6 +38,7 @@ class EmailAuthenticationForm(AuthenticationForm):
     error_messages = {
         **AuthenticationForm.error_messages,
         "invalid_login": "That email and password don't go together. Check the capitals in your password.",
+        "too_many_tries": "Too many wrong tries. Wait a quarter of an hour, or choose a new password below.",
     }
     # The limit of an email address. Django's own form only sets the limit in the page, which a script ignores.
     username = forms.CharField(
@@ -44,6 +46,13 @@ class EmailAuthenticationForm(AuthenticationForm):
         max_length=LOGIN_NAME_LENGTH,
         widget=forms.EmailInput(attrs={"autofocus": True, "autocomplete": "email"}),
     )
+
+
+    def clean(self):
+        # Checked here as well as in the backend, so that the page can say why.
+        if throttle.is_limited(self.request, self.cleaned_data.get("username")):
+            raise forms.ValidationError(self.error_messages["too_many_tries"], code="too_many_tries")
+        return super().clean()
 
 
 class ShortPasswordHelp:

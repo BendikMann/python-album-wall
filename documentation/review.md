@@ -152,7 +152,20 @@ found to read or change what belongs to someone else. These answered with a serv
 | 24 | `discovery/loader.py` | An answer about genres that nobody expected stopped the genres of all albums after it, and was asked for again on every look at a wall | MusicBrainz |
 | 25 | `chronology/cover_art.py` | A download that stopped halfway was not tried again like a dropped connection, and logged as unexpected | The Cover Art Archive |
 
-Everything under "Left open on the server" above still stands. Also seen, and left as it is:
+The first three decisions under "Left open on the server" above were then made, and are no longer open:
+
+- **Albums are limited to 100 an hour for each person** (`FAVORITES_PER_HOUR`), counting tries that were refused. The
+  answer is `429`.
+- **An album that MusicBrainz doesn't have is refused** with `404`. `get_releases` now gives `None` for a release that
+  doesn't exist and leaves out one that couldn't be asked for, and `Album.missing` remembers it for an hour. An album
+  that was saved while MusicBrainz was down is removed when the answer comes, also after the undo time: it never had
+  a place. Such albums that are already on walls go the next time their wall is opened.
+- **Logging in is refused for 15 minutes after 10 wrong passwords for one email or username, or 50 from one address**
+  (`accounts/throttle.py`, `LOGIN_TRIES_…` in the settings). It is checked in the backend, so the admin's login has it
+  too. Behind Cloudflare the address is `CF-Connecting-IP`. Someone who knows an email can lock its owner out for those
+  15 minutes by guessing wrong on purpose. The counts are in the server's memory, so a restart forgets them.
+
+The other four there still stand. Also seen, and left as it is:
 
 - The wall of an account that an admin turned off (`is_active`) stays visible, with what it wrote on other walls.
   Deleting the account removes both.
