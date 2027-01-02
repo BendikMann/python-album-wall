@@ -23,6 +23,8 @@ class Album(models.Model):
     # When the album first came out. It is never changed later, because it decides the stack.
     released = models.DateField(null=True)
     looked_up = models.BooleanField(default=False)
+    # MusicBrainz was asked and has no such release, so it can't go on a wall.
+    missing = models.BooleanField(default=False)
 
     gatefold = models.BooleanField(default=False)
     gatefold_known = models.BooleanField(default=False)
@@ -76,7 +78,8 @@ class FavoriteAlbum(models.Model):
             raise PermanentAlbumError("An album on a wall can't be changed.")
         super().save(*args, **kwargs)
 
-    def delete(self, *args, **kwargs):
-        if self.undo_until is None:
+    def delete(self, *args, never_existed=False, **kwargs):
+        """`never_existed` is for an album that MusicBrainz turned out not to have, which never had a place."""
+        if self.undo_until is None and not never_existed:
             raise PermanentAlbumError("This album is a permanent part of the wall.")
         return super().delete(*args, **kwargs)

@@ -137,3 +137,37 @@ Wall (`frontend/src/wall.ts`, `main.ts`):
   has, for one picture.
 - Addresses of files in `media/` are built from a UUID and a name that is checked against `FACES`.
 - The local MusicBrainz database is opened read-only, and all queries use parameters.
+
+
+## Security and robustness pass, January 2027
+
+A second read of the server at `33aa63c`, with every address tried with input that a script could send. No way was
+found to read or change what belongs to someone else. These answered with a server error, and each has a test now:
+
+| # | Where | What was wrong | Who could trigger it |
+| --- | --- | --- | --- |
+| 21 | `accounts/forms.py`, `accounts/backends.py` | Logging in with a name of more than 50,000 characters. SQLite can't compare that without capitals. Names are now limited to 254, on the server and not only in the page | Anyone, without a login |
+| 22 | `critique/stationery.py` | A note, review, title or letter with half of a character that takes two (`"\ud83d"` in JSON). It can't be saved | Anyone with an account |
+| 23 | `chronology/api.py`, `critique/api.py` | JSON with brackets nested thousands deep, at the four addresses that read JSON | Anyone with an account |
+| 24 | `discovery/loader.py` | An answer about genres that nobody expected stopped the genres of all albums after it, and was asked for again on every look at a wall | MusicBrainz |
+| 25 | `chronology/cover_art.py` | A download that stopped halfway was not tried again like a dropped connection, and logged as unexpected | The Cover Art Archive |
+
+The first three decisions under "Left open on the server" above were then made, and are no longer open:
+
+- **Albums are limited to 100 an hour for each person** (`FAVORITES_PER_HOUR`), counting tries that were refused. The
+  answer is `429`.
+- **An album that MusicBrainz doesn't have is refused** with `404`. `get_releases` now gives `None` for a release that
+  doesn't exist and leaves out one that couldn't be asked for, and `Album.missing` remembers it for an hour. An album
+  that was saved while MusicBrainz was down is removed when the answer comes, also after the undo time: it never had
+  a place. Such albums that are already on walls go the next time their wall is opened.
+- **Logging in is refused for 15 minutes after 10 wrong passwords for one email or username, or 50 from one address**
+  (`accounts/throttle.py`, `LOGIN_TRIES_…` in the settings). It is checked in the backend, so the admin's login has it
+  too. Behind Cloudflare the address is `CF-Connecting-IP`. Someone who knows an email can lock its owner out for those
+  15 minutes by guessing wrong on purpose. The counts are in the server's memory, so a restart forgets them.
+
+The other four there still stand. Also seen, and left as it is:
+
+- The wall of an account that an admin turned off (`is_active`) stays visible, with what it wrote on other walls.
+  Deleting the account removes both.
+- Two reviews of the same album sent at the same moment: the second gets a server error and is not saved
+  (`house.answer` writes the same `HouseVisit` twice). The page already stops a second click.

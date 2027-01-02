@@ -248,7 +248,9 @@ class TestGetReleases(SimpleTestCase):
             {"release": {"id": str(other), "title": "Other", "date": "2024"}},
         ]
 
-        self.assertEqual(list(music_brainz_integration.get_releases([uuid4(), other])), [other])
+        found = music_brainz_integration.get_releases([deleted := uuid4(), other])
+        # None says that MusicBrainz was asked and doesn't have it, unlike a release that is left out.
+        self.assertEqual((found[deleted], found[other].title), (None, "Other"))
 
 
 class TestMusicBrainzIntegration(unittest.TestCase):

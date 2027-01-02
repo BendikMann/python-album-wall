@@ -334,9 +334,10 @@ def _build_placeholder_cover_art(size: int) -> bytes:
     ).encode("utf-8")
 
 
-def get_releases(mbids: Iterable[UUID]) -> dict[UUID, Release]:
+def get_releases(mbids: Iterable[UUID]) -> dict[UUID, Optional[Release]]:
     """
-    Looks up several releases at once. The ones that don't exist, or can't be looked up now, are left out.
+    Looks up several releases at once. The ones that can't be looked up now are left out, and the ones
+    that MusicBrainz says don't exist are None.
 
     The date is when the album first came out, also when the release is a later edition of it.
     """
@@ -353,8 +354,7 @@ def get_releases(mbids: Iterable[UUID]) -> dict[UUID, Release]:
             # It has already been tried several times, so doing that for the others would take minutes.
             logger.warning("Could not look up release %s, so skipping the rest: %s", mbid, error)
             break
-        if release:
-            releases[mbid] = release
+        releases[mbid] = release
 
     return releases
 

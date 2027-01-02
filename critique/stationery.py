@@ -19,8 +19,17 @@ class BadPaperError(ValueError):
     """The message can be shown to whoever wrote it."""
 
 
+def _can_be_saved(text):
+    # JSON can hold half of a character that takes two ("\\ud83d"), which no database can save.
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def read_text(value, most):
-    if not isinstance(value, str) or "\0" in value:
+    if not isinstance(value, str) or "\0" in value or not _can_be_saved(value):
         raise BadPaperError("That can't be written down.")
     value = value.replace("\r\n", "\n").strip()
     if len(value) > most:

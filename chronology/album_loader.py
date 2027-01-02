@@ -21,6 +21,8 @@ from chronology.models import Album, FavoriteAlbum
 logger = logging.getLogger(__name__)
 
 RETRY_AFTER = timedelta(minutes=5)
+# An album that MusicBrainz doesn't have may still be added there, but rarely.
+RETRY_MISSING_AFTER = timedelta(hours=1)
 
 # Lookups decide where an album goes, so they don't wait behind the downloads of scans.
 _lookups = ThreadPoolExecutor(max_workers=1, thread_name_prefix="album-lookup")
@@ -57,7 +59,8 @@ def get_albums(favorites, timeout=5):
 def _is_due(album):
     if album.looked_up and album.details_loaded:
         return False
-    return album.last_failure is None or album.last_failure < timezone.now() - RETRY_AFTER
+    wait = RETRY_MISSING_AFTER if album.missing else RETRY_AFTER
+    return album.last_failure is None or album.last_failure < timezone.now() - wait
 
 
 def _run(pool, function, argument, timeout=0):
@@ -105,7 +108,12 @@ def _look_up_group(releases):
         info = found.get(release)
         unknown = Album.objects.filter(release=release, looked_up=False)
         if info is None:
-            unknown.update(last_failure=timezone.now())
+            # Left out means that MusicBrainz couldn't be asked. None is its answer that there is no such release.
+            missing = release in found
+            if unknown.update(last_failure=timezone.now(), missing=missing) and missing:
+                # Saved while the answer was late, or sent by a script. It would be an album without a place forever.
+                for favorite in FavoriteAlbum.objects.filter(release=release):
+                    favorite.delete(never_existed=True)
             continue
         if info.release_group:
             # The browser sent the first value, so correct it.
@@ -117,6 +125,7 @@ def _look_up_group(releases):
             released=info.date.date() if info.date else None,
             palette=cover_design.palette_from_text(f"{info.artist} {info.title}"),
             looked_up=True,
+            missing=False,
             last_failure=None,
         )
 

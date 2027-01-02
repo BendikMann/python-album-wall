@@ -89,6 +89,14 @@ PASSWORD_RESETS_PER_ADDRESS = 3
 PASSWORD_RESETS_IN_TOTAL = 200
 
 
+# Wrong passwords before logging in is refused for a while: for one email or username, and from one address.
+LOGIN_TRIES_PER_NAME = 10
+LOGIN_TRIES_PER_VISITOR = 50
+LOGIN_TRIES_MINUTES = 15
+
+# Albums that one person can add, or try to add, in an hour. Each one is a lookup and several downloads.
+FAVORITES_PER_HOUR = 100
+
 # How long an album can be taken back after adding it. Then it stays on the wall for good.
 FAVORITE_UNDO_MINUTES = 10
 

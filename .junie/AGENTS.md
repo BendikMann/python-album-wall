@@ -29,7 +29,8 @@ Adding albums is described in `documentation/crate.md`. Running the public site 
 
 How walls work:
 
-- `FavoriteAlbum` rows are permanent. They can only be deleted within `FAVORITE_UNDO_MINUTES`, or together with the account.
+- `FavoriteAlbum` rows are permanent. They can only be deleted within `FAVORITE_UNDO_MINUTES`, or together with the account. The one exception is an album that MusicBrainz turns out not to have (`Album.missing`), which is removed.
+- One person can add `FAVORITES_PER_HOUR` albums, and logging in stops for a while after `LOGIN_TRIES_PER_NAME` wrong passwords (`accounts/throttle.py`).
 - `Album` keeps what MusicBrainz says about a release, so walls don't need the network. `chronology/album_loader.py` fills it in from background threads.
 - `python manage.py load_albums` loads everything that is missing at once, and `--again` looks for new scans.
 - Tests that touch walls use `chronology.testing.FakeMusicBrainz`.

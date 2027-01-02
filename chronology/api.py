@@ -2,14 +2,16 @@
 import json
 from uuid import UUID
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils.cache import patch_cache_control
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from accounts.forms import _under_hourly_limit
 from chronology import cover_art, cover_design
-from chronology.favorites import UndatedAlbumError, add_favorite, album_as_json, wall_as_json
+from chronology.favorites import UndatedAlbumError, UnknownAlbumError, add_favorite, album_as_json, wall_as_json
 from chronology.models import Album, FavoriteAlbum, PermanentAlbumError, Wall
 from chronology.views import get_wall_owner
 
@@ -33,10 +35,11 @@ def wall(request, username):
 def own_wall(request):
     if not request.user.is_authenticated:
         return _error("Log in to change your wall.", 401)
+    # RecursionError is what json.loads raises for brackets nested thousands deep.
     try:
         choice = Wall(owner=request.user, setting=json.loads(request.body)["setting"])
         choice.clean_fields()
-    except (ValueError, KeyError, TypeError, ValidationError):
+    except (ValueError, KeyError, TypeError, ValidationError, RecursionError):
         return _error("Choose a setting for your wall.", 400)
     Wall.objects.update_or_create(owner=request.user, defaults={"setting": choice.setting})
     return JsonResponse({"setting": choice.setting})
@@ -49,10 +52,15 @@ def favorites(request):
     try:
         body = json.loads(request.body)
         release, release_group = UUID(body["release"]), UUID(body["release_group"])
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return _error("Choose an album to add.", 400)
+    # Tries count as well, so that a script can't keep the lookups busy with albums that don't exist.
+    if not _under_hourly_limit(f"favorites-{request.user.pk}", settings.FAVORITES_PER_HOUR):
+        return _error("That's a lot of records for one hour. Come back for more later.", 429)
     try:
         favorite, album = add_favorite(request.user, release, release_group)
+    except UnknownAlbumError as error:
+        return _error(str(error), 404)
     except UndatedAlbumError as error:
         return _error(str(error), 422)
     return JsonResponse(album_as_json(favorite, album, True), status=201)
