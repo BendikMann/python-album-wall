@@ -50,7 +50,7 @@ def _body(request):
         raise BadPaperError("That doesn't fit on any paper we have.")
     try:
         body = json.loads(request.body)
-    except ValueError:
+    except (ValueError, RecursionError):  # the second is for brackets nested thousands deep
         body = None
     if not isinstance(body, dict):
         raise BadPaperError("That can't be read.")

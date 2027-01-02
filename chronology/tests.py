@@ -374,16 +374,17 @@ class PermanentWallTests(FakeMusicBrainz, TestCase):
             response = self.client.patch(url, {"setting": setting}, content_type="application/json")
             self.assertEqual(response.status_code, 200)
             self.assertEqual(self._wall()["setting"], setting)
-        for body in ("", "[]", '{"setting": ""}', '{"setting": null}', '{"setting": "<b>"}'):
-            self.assertEqual(self.client.patch(url, body, content_type="application/json").status_code, 400, body)
+        # The last one is nested deeper than Python reads, which was a server error.
+        for body in ("", "[]", '{"setting": ""}', '{"setting": null}', '{"setting": "<b>"}', "[" * 50_000):
+            self.assertEqual(self.client.patch(url, body, content_type="application/json").status_code, 400, body[:40])
         self.client.logout()
         self.assertEqual(self.client.patch(url, {"setting": "bar"}, content_type="application/json").status_code, 401)
         self.assertEqual(self._wall()["setting"], "record-shop")
 
     def test_bad_requests_are_explained(self):
-        for body in ("", "[]", '{"release": 5, "release_group": 6}', '{"release": "x"}'):
+        for body in ("", "[]", '{"release": 5, "release_group": 6}', '{"release": "x"}', "[" * 50_000):
             response = self.client.post(reverse("favorites-api"), body, content_type="application/json")
-            self.assertEqual(response.status_code, 400, body)
+            self.assertEqual(response.status_code, 400, body[:40])
         self.assertEqual(self.client.get(reverse("wall-api", args=["nobody"])).status_code, 404)
 
     def test_walls_from_before_albums_were_saved_still_load(self):

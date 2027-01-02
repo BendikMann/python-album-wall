@@ -71,6 +71,12 @@ def load_missing():
             logger.warning("Could not load the genres of %s, so trying again later: %s", group, error)
             AlbumTaste.objects.update_or_create(release_group=group, defaults={"last_failure": timezone.now()})
             return
+        except Exception:
+            # An answer that nobody expected. Without the wait, every look at a wall would ask for it again,
+            # and the albums after it would never get their genres.
+            logger.exception("Could not read the genres of %s, so trying again later", group)
+            AlbumTaste.objects.update_or_create(release_group=group, defaults={"last_failure": timezone.now()})
+            continue
         AlbumTaste.objects.update_or_create(
             release_group=group, defaults={"artists": artists, "genres": found, "loaded": True, "last_failure": None}
         )

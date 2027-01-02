@@ -205,6 +205,23 @@ class NeighborsApiTests(TestCase):
         self.assertTrue(self.get("anna")["complete"])
         self.assertEqual(loader.missing_groups(), set())
 
+    def test_an_answer_that_nobody_expected_does_not_stop_the_other_albums(self):
+        blue, odd = self.add("anna", "Blue", 1971), self.add("anna", "Odd", 1972)
+
+        def find_taste(group):
+            if group == odd.release_group:
+                raise KeyError("count")
+            return self.find_taste(group)
+
+        self.asked.side_effect = find_taste
+        with self.assertLogs("discovery.loader", "ERROR"):
+            self.get("anna")
+        self.assertTrue(AlbumTaste.objects.get(release_group=blue.release_group).loaded)
+        # It waits like after any other failure, instead of asking again on every look at the wall.
+        self.assertEqual(loader.missing_groups(), set())
+        self.get("anna")
+        self.assertEqual(self.asked.call_count, 2)
+
     def test_is_you_marks_the_visitor(self):
         self.add("anna", "Blue", 1971)
         self.add("ben", "Blue", 1971)

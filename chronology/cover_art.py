@@ -2,6 +2,7 @@
 import json
 import re
 import time
+from http.client import HTTPException
 from io import BytesIO
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -221,6 +222,7 @@ def _get_once(address):
         if error.code in (400, 404):
             return None
         raise CoverArtError(f"{address}: {error}") from error
-    except (URLError, OSError) as error:
+    except (URLError, OSError, HTTPException) as error:
+        # HTTPException is for a download that stops halfway, which is not an OSError.
         raise CoverArtError(f"{address}: {error}") from error
     return content if len(content) <= MAX_BYTES else None

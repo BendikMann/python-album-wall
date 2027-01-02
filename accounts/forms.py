@@ -10,6 +10,7 @@ from django.core.cache import cache
 from django.core.validators import RegexValidator
 from django.db.models import Q
 
+from accounts.backends import LOGIN_NAME_LENGTH
 from chronology.models import Wall
 
 logger = logging.getLogger(__name__)
@@ -37,8 +38,10 @@ class EmailAuthenticationForm(AuthenticationForm):
         **AuthenticationForm.error_messages,
         "invalid_login": "That email and password don't go together. Check the capitals in your password.",
     }
+    # The limit of an email address. Django's own form only sets the limit in the page, which a script ignores.
     username = forms.CharField(
         label="Email",
+        max_length=LOGIN_NAME_LENGTH,
         widget=forms.EmailInput(attrs={"autofocus": True, "autocomplete": "email"}),
     )
 

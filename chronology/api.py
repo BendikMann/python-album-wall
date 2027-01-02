@@ -33,10 +33,11 @@ def wall(request, username):
 def own_wall(request):
     if not request.user.is_authenticated:
         return _error("Log in to change your wall.", 401)
+    # RecursionError is what json.loads raises for brackets nested thousands deep.
     try:
         choice = Wall(owner=request.user, setting=json.loads(request.body)["setting"])
         choice.clean_fields()
-    except (ValueError, KeyError, TypeError, ValidationError):
+    except (ValueError, KeyError, TypeError, ValidationError, RecursionError):
         return _error("Choose a setting for your wall.", 400)
     Wall.objects.update_or_create(owner=request.user, defaults={"setting": choice.setting})
     return JsonResponse({"setting": choice.setting})
@@ -49,7 +50,7 @@ def favorites(request):
     try:
         body = json.loads(request.body)
         release, release_group = UUID(body["release"]), UUID(body["release_group"])
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return _error("Choose an album to add.", 400)
     try:
         favorite, album = add_favorite(request.user, release, release_group)

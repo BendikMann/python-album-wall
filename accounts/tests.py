@@ -2,6 +2,7 @@ import re
 from datetime import datetime
 from uuid import uuid4
 
+from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.cache import cache
@@ -55,6 +56,16 @@ class AuthViewTests(TestCase):
         self.assertEqual(login_response.status_code, 200)
         self.assertTrue(login_response.context["user"].is_authenticated)
         self.assertEqual(login_response.context["user"].email, email)
+
+    def test_a_name_that_is_far_too_long_is_refused_at_login(self):
+        # SQLite can't compare without capitals beyond 50,000 characters, which was a server error.
+        User.objects.create_user(username="tester", email="tester@example.com", password="secret12345")
+        for name in ("a" * 60_000 + "@example.com", "a" * 255):
+            with self.subTest(length=len(name)):
+                response = self.client.post(reverse("login"), {"username": name, "password": "secret12345"})
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("username", response.context["form"].errors)
+        self.assertIsNone(authenticate(username="a" * 60_000, password="secret12345"))
 
     def test_logout_returns_to_homepage(self):
         self.client.force_login(User.objects.create_user(username="tester"))

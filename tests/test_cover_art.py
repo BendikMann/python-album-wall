@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from http.client import IncompleteRead
 from io import BytesIO
 from unittest.mock import patch
 from uuid import uuid4
@@ -192,6 +193,27 @@ class LoadDetailsTests(FakeMusicBrainz, TestCase):
     def test_a_dropped_connection_is_tried_again(self, sleep):
         with patch("chronology.cover_art._get_once", side_effect=[cover_art.CoverArtError("reset"), b"yes"]):
             self.assertEqual(cover_art._get("address"), b"yes")
+
+    @patch("chronology.cover_art.time.sleep")
+    def test_a_download_that_stops_halfway_is_tried_again(self, sleep):
+        class Answer:
+            def __init__(self, content):
+                self.content = content
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *error):
+                return False
+
+            def read(self, most):
+                if isinstance(self.content, Exception):
+                    raise self.content
+                return self.content
+
+        answers = [Answer(IncompleteRead(b"half", 100)), Answer(b"whole")]
+        with patch("chronology.cover_art.urlopen", side_effect=answers):
+            self.assertEqual(cover_art._get("https://coverartarchive.org/release/x/front-1200"), b"whole")
 
     def test_lost_scans_are_downloaded_again(self):
         self.archive[f"release/{self.album.release}/front-1200"] = jpeg("red")

@@ -154,6 +154,22 @@ class WritingTests(CritiqueTestCase):
         self.owner.delete()
         self.assertFalse(Paper.objects.exists())
 
+    def test_text_that_can_not_be_saved_is_refused(self):
+        # JSON can hold half of a character that takes two, which the database can't save.
+        for kind, field in (("note", "text"), ("review", "text"), ("review", "title")):
+            with self.subTest(kind=kind, field=field):
+                error = self.write(self.owner, kind, status=400, album=self.album.pk, **{field: "Half \ud83d"})
+                self.assertEqual(error, "That can't be written down.")
+        self.assertEqual(Paper.objects.filter(author=self.owner).count(), 0)
+
+    def test_brackets_inside_brackets_without_end_are_refused(self):
+        note, nested = self.write(self.owner), "[" * 50_000
+        self.as_user(self.owner)
+        for send, address in ((self.client.post, "/api/walls/owner/papers/"), (self.client.patch, f"/api/papers/{note['id']}/")):
+            with self.subTest(address=address):
+                response = send(address, nested, content_type="application/json")
+                self.assertEqual((response.status_code, response.json()["error"]), (400, "That can't be read."))
+
 
 class MailTests(CritiqueTestCase):
     def test_only_the_owner_sees_letters_until_one_is_pinned_up(self):
