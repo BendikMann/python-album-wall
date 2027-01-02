@@ -160,10 +160,17 @@ The first three decisions under "Left open on the server" above were then made, 
   doesn't exist and leaves out one that couldn't be asked for, and `Album.missing` remembers it for an hour. An album
   that was saved while MusicBrainz was down is removed when the answer comes, also after the undo time: it never had
   a place. Such albums that are already on walls go the next time their wall is opened.
-- **Logging in is refused for 15 minutes after 10 wrong passwords for one email or username, or 50 from one address**
-  (`accounts/throttle.py`, `LOGIN_TRIES_…` in the settings). It is checked in the backend, so the admin's login has it
-  too. Behind Cloudflare the address is `CF-Connecting-IP`. Someone who knows an email can lock its owner out for those
-  15 minutes by guessing wrong on purpose. The counts are in the server's memory, so a restart forgets them.
+- **Logging in is limited the way OWASP's Authentication Cheat Sheet and NIST SP 800-63B (3.2.2) describe**
+  (`accounts/throttle.py`, `LOGIN_TRIES_…` in the settings). After 10 wrong passwords for one account, or 50 from one
+  address, logging in is refused for 15 minutes, and twice as long each time after that, up to a day. It is checked in
+  the backend, so the admin's login has it too. Behind Cloudflare the address is `CF-Connecting-IP`.
+  - A browser that has logged in to an account before has a signed "device cookie" and a count of its own, as in
+    OWASP's "Slow Down Online Guessing Attacks with Device Cookies". So someone who guesses wrong on purpose can't
+    lock the owner out of the browsers they use.
+  - The link from "Forgot your password?" now logs in at once, which gets an owner in from a new browser too.
+  - A name without an account takes as long to refuse as a wrong password, and gets the same message.
+  - Not done: a second factor, which both name as the strongest defence, and a challenge such as Cloudflare
+    Turnstile. The counts are in the server's memory, so a restart forgets them.
 
 The other four there still stand. Also seen, and left as it is:
 

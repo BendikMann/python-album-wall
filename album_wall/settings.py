@@ -89,7 +89,8 @@ PASSWORD_RESETS_PER_ADDRESS = 3
 PASSWORD_RESETS_IN_TOTAL = 200
 
 
-# Wrong passwords before logging in is refused for a while: for one email or username, and from one address.
+# Wrong passwords before logging in is refused for a while: for one account, and from one address.
+# The wait starts at LOGIN_TRIES_MINUTES and is twice as long each time, see accounts/throttle.py.
 LOGIN_TRIES_PER_NAME = 10
 LOGIN_TRIES_PER_VISITOR = 50
 LOGIN_TRIES_MINUTES = 15
@@ -142,6 +143,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'accounts.middleware.DeviceCookieMiddleware',
     'accounts.middleware.ChooseUsernameMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',

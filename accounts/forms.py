@@ -38,7 +38,7 @@ class EmailAuthenticationForm(AuthenticationForm):
     error_messages = {
         **AuthenticationForm.error_messages,
         "invalid_login": "That email and password don't go together. Check the capitals in your password.",
-        "too_many_tries": "Too many wrong tries. Wait a quarter of an hour, or choose a new password below.",
+        "too_many_tries": "Too many wrong tries. Try again later, or use “Forgot your password?” below to get in now.",
     }
     # The limit of an email address. Django's own form only sets the limit in the page, which a script ignores.
     username = forms.CharField(

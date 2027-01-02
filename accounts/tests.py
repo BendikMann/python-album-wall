@@ -12,6 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 from unittest.mock import patch
 
+from accounts import throttle
 from chronology.models import FavoriteAlbum, Wall
 from chronology.testing import FakeMusicBrainz
 from music_brainz_integration import Release
@@ -132,6 +133,72 @@ class LoginLimitTests(TestCase):
             self._try("anna@example.com")
             self.assertEqual(self._try("anna@example.com", "zebra-lamp-91", address="10.0.0.2"), "logged in")
             self.client.logout()
+
+    @override_settings(LOGIN_TRIES_PER_VISITOR=50)
+    def test_a_browser_that_was_logged_in_before_is_not_shut_out_by_strangers(self):
+        home = Client()
+        home.post(reverse("login"), {"username": "anna@example.com", "password": "zebra-lamp-91"}, REMOTE_ADDR="10.0.0.7")
+        cookie = home.cookies["device"]
+        self.assertTrue(cookie["httponly"])
+        home.logout()
+        home.cookies["device"] = cookie.value  # the test client forgets all cookies when it logs out, unlike a browser
+
+        for _ in range(3):
+            self._try("anna@example.com")
+        self.assertIn("Too many wrong tries", self._try("anna@example.com", "zebra-lamp-91"))
+        response = home.post(reverse("login"), {"username": "Anna@example.com", "password": "zebra-lamp-91"}, REMOTE_ADDR="10.0.0.7")
+        self.assertEqual(response.status_code, 302)
+        # The owner logging in at home doesn't give the stranger new tries.
+        self.assertIn("Too many wrong tries", self._try("anna@example.com", "zebra-lamp-91"))
+
+        # The cookie is for one account, can't be made up, and has a limit of its own.
+        cookie = home.cookies["device"]
+        home.logout()
+        home.cookies["device"] = cookie.value
+        self.assertIn("Too many wrong tries", self._try_from(home, "anna@example.com", "wrong", times=4))
+        self.client.cookies["device"] = cookie.value[:-2] + "xx"
+        self.assertIn("Too many wrong tries", self._try("anna@example.com", "zebra-lamp-91"))
+        for _ in range(3):
+            self._try_from(home, "ben@example.com", "wrong")
+        self.assertIn("Too many wrong tries", self._try("ben@example.com", "zebra-lamp-91", address="10.0.0.3"))
+
+    def _try_from(self, browser, name, password, times=1):
+        for _ in range(times):
+            response = browser.post(reverse("login"), {"username": name, "password": password}, REMOTE_ADDR="10.0.0.7")
+        return response.context["form"].errors["__all__"][0]
+
+    def test_the_wait_is_twice_as_long_each_time(self):
+        with patch.object(throttle.cache, "set", wraps=cache.set) as saved:
+            for _ in range(3):
+                for number in range(3):
+                    self._try("anna@example.com", address=f"10.1.0.{number}")
+                # Tries that are refused without a look at the password change nothing.
+                self.assertIn("Too many wrong tries", self._try("anna@example.com", address="10.1.0.9"))
+                shut = [call for call in saved.call_args_list if call.args[0].endswith("-shut")]
+                cache.delete(shut[-1].args[0])  # the wait is over
+        self.assertEqual([call.kwargs["timeout"] for call in shut], [15 * 60, 30 * 60, 60 * 60])
+
+    def test_the_link_to_choose_a_new_password_lets_the_owner_in(self):
+        for _ in range(3):
+            self._try("anna@example.com")
+        self.client.post(reverse("password_reset"), {"email": "anna@example.com"})
+        link = re.search(r"http://testserver(/\S+)", mail.outbox[0].body).group(1)
+        form_page = self.client.get(link, follow=True)
+        response = self.client.post(
+            form_page.request["PATH_INFO"], {"new_password1": "otter-stamp-47", "new_password2": "otter-stamp-47"}, follow=True
+        )
+        self.assertContains(response, "You are logged in")
+        self.assertEqual(response.context["user"].username, "anna")
+        # It also ends the wait, because only the owner can read their email.
+        self.client.logout()
+        self.assertEqual(self._try("anna@example.com", "otter-stamp-47"), "logged in")
+
+    def test_the_answer_takes_as_long_for_a_name_without_an_account(self):
+        with patch("django.contrib.auth.hashers.PBKDF2PasswordHasher.encode", return_value="x") as hashed:
+            self._try("nobody@example.com")
+            unknown = hashed.call_count
+            self._try("anna@example.com", address="10.0.0.5")
+        self.assertEqual(hashed.call_count - unknown, unknown)
 
     def test_guessing_at_many_accounts_from_one_address_is_stopped(self):
         for number in range(5):

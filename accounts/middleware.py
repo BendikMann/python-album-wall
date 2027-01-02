@@ -1,6 +1,8 @@
+from django.conf import settings
 from django.contrib.auth.views import redirect_to_login
 from django.urls import reverse
 
+from accounts import throttle
 from accounts.usernames import needs_username
 
 # The images are also exempt because reading the user would stop covers from being
@@ -10,6 +12,22 @@ EXEMPT_URL_NAMES = {
     # These answer with JSON, and say themselves that a username is missing.
     "critique-api", "papers-api", "paper-api", "bin-api",
 }
+
+
+class DeviceCookieMiddleware:
+    """Marks a browser that has logged in, so that wrong tries by strangers don't shut it out. See accounts/throttle.py."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if device := getattr(request, "new_device", None):
+            response.set_cookie(
+                throttle.DEVICE_COOKIE, device, max_age=throttle.DEVICE_AGE, httponly=True, samesite="Lax",
+                secure=settings.SESSION_COOKIE_SECURE,
+            )
+        return response
 
 
 class ChooseUsernameMiddleware:
